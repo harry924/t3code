@@ -1,6 +1,9 @@
 name: Personal Release Build
 
 on:
+  push:
+    branches:
+      - personal
   workflow_dispatch:
 
 permissions:
