@@ -5,6 +5,7 @@ REPO="${T3_PERSONAL_REPO:-harry924/t3code}"
 TAG="${T3_PERSONAL_TAG:-personal-latest}"
 INSTALL_DIR="${T3_INSTALL_DIR:-$HOME/.local/lib/t3-personal}"
 BIN_LINK="${T3_BIN_LINK:-$HOME/.local/bin/t3}"
+APPIMAGE_DEST="${T3_APPIMAGE_DEST:-$HOME/Applications/T3-Code-Personal.AppImage}"
 
 if ! command -v gh >/dev/null 2>&1; then
   echo "Error: GitHub CLI (gh) is required." >&2
@@ -14,8 +15,8 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-echo "Downloading latest Linux x64 CLI archive from $REPO ($TAG)..."
-gh release download "$TAG" --repo "$REPO" --pattern "*linux-x64*.tar.gz" --dir "$TMP_DIR"
+echo "Downloading latest Linux x64 CLI archive and AppImage from $REPO ($TAG)..."
+gh release download "$TAG" --repo "$REPO" --pattern "*linux-x64*.tar.gz" --pattern "*.AppImage" --dir "$TMP_DIR"
 
 ARCHIVE_PATH="$(find "$TMP_DIR" -maxdepth 1 -name '*.tar.gz' | head -n 1)"
 if [[ -z "$ARCHIVE_PATH" ]]; then
@@ -43,4 +44,12 @@ ln -sfn "$INSTALL_DIR/t3" "$BIN_LINK"
 
 echo "Installed personal t3 CLI to $INSTALL_DIR (linked at $BIN_LINK):"
 "$BIN_LINK" --version || true
+
+APPIMAGE_PATH="$(find "$TMP_DIR" -maxdepth 1 -name '*.AppImage' | head -n 1 || true)"
+if [[ -n "$APPIMAGE_PATH" ]]; then
+  mkdir -p "$(dirname "$APPIMAGE_DEST")"
+  install -m 755 "$APPIMAGE_PATH" "$APPIMAGE_DEST"
+  echo "Installed personal Desktop AppImage to $APPIMAGE_DEST"
+fi
+
 echo "If you run t3 via systemd, restart your user service now."

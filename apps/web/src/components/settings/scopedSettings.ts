@@ -522,6 +522,13 @@ function writeWasDropped(value: unknown, before: unknown, saved: unknown): boole
       writeWasDropped(next, field(before, key), field(saved, key)),
     );
   }
+  if (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    saved === "\u2022\u2022\u2022\u2022\u2022\u2022"
+  ) {
+    return false;
+  }
   const unchanged =
     typeof value === "string" && typeof before === "string"
       ? value.trim() === before
