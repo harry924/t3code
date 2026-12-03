@@ -4,6 +4,7 @@ import {
   CloudSpeechCredentials,
   CodexSettings,
   EasDeviceHostConfig,
+  PromptSuggestionsVertexConfig,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
   type ServerSettings,
@@ -43,6 +44,7 @@ const providerSecretFields = new Map([
 const usageLimitSecretFields = secretSettingsFields(UsageLimitSourceConfig);
 const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
 const voiceSecretFields = secretSettingsFields(CloudSpeechCredentials);
+const promptSuggestionsVertexSecretFields = secretSettingsFields(PromptSuggestionsVertexConfig);
 const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
 const simlockDeviceHostSecretFields = secretSettingsFields(SimlockDeviceHostConfig);
 const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
@@ -248,6 +250,11 @@ function mapSecretFieldGroups(
       voiceSecretFields,
       (provider) => `voice-cloud-${provider}`,
     ) as ServerSettings["cloudSpeechCredentials"],
+    promptSuggestionsVertex: mapFields(
+      settings.promptSuggestionsVertex,
+      promptSuggestionsVertexSecretFields,
+      (field) => `prompt-suggestions-vertex-${field}`,
+    ) as ServerSettings["promptSuggestionsVertex"],
     providerInstances,
     sourceControlHosts,
     usageLimitSources,
@@ -365,6 +372,12 @@ export function withoutRedirectedSecrets(
     ) as ServerSettings["textGenerators"],
     simlockDeviceHosts: next.simlockDeviceHosts.map((host) =>
       rebound(host, simlockHosts.get(host.id), "agentToken", "gatewayUrl"),
+    ),
+    promptSuggestionsVertex: rebound(
+      next.promptSuggestionsVertex,
+      current.promptSuggestionsVertex,
+      "apiKey",
+      "endpoint",
     ),
   };
 }

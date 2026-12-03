@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { msg } from "gt-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAuth } from "@clerk/react";
 import { Link } from "@tanstack/react-router";
 import {
   AgentFeedbackMode,
+  DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
 } from "@t3tools/contracts";
@@ -12,6 +14,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
@@ -284,23 +287,160 @@ function PromptSuggestionsRow() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const gt = useGT();
+  const vertex = settings.promptSuggestionsVertex;
+  const hasSavedApiKey = typeof vertex.apiKey === "string" ? vertex.apiKey.length > 0 : true;
+  const [apiKeyDraft, setApiKeyDraft] = useState("");
+  const [modelDraft, setModelDraft] = useState(vertex.model);
+  const [projectDraft, setProjectDraft] = useState(vertex.project);
+  const [locationDraft, setLocationDraft] = useState(vertex.location);
+
+  const saveApiKey = () => {
+    const trimmed = apiKeyDraft.trim();
+    if (!trimmed) return;
+    updateSettings({ promptSuggestionsVertex: { apiKey: trimmed } });
+    setApiKeyDraft("");
+  };
+
+  const commitField = (field: "model" | "project" | "location", value: string) => {
+    const trimmed = value.trim();
+    if (trimmed === vertex[field]) return;
+    updateSettings({ promptSuggestionsVertex: { [field]: trimmed } });
+  };
+
   return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("prompt-suggestions-beta")}
-      settingKeys={["promptSuggestionsEnabled"]}
-      description={gt`Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.`}
-      control={
-        <ScopedSwitch
-          settingKeys={["promptSuggestionsEnabled"]}
-          checked={settings.promptSuggestionsEnabled}
-          onCheckedChange={(checked) =>
-            updateSettings({ promptSuggestionsEnabled: Boolean(checked) })
-          }
-          aria-label={gt`Suggest next prompt`}
-        />
-      }
-    />
+    <>
+      <SettingsRow
+        serverScoped
+        {...searchableSetting("prompt-suggestions-beta")}
+        settingKeys={["promptSuggestionsEnabled"]}
+        description={gt`Show a predicted next message in the empty composer after a Claude, Codex, or Antigravity (Gemini) turn. Tab uses it. Claude and Codex use an extra cached request on your plan (Codex 0.165+; Claude updates on restart). Antigravity uses your Vertex AI API key.`}
+        control={
+          <ScopedSwitch
+            settingKeys={["promptSuggestionsEnabled"]}
+            checked={settings.promptSuggestionsEnabled}
+            onCheckedChange={(checked) =>
+              updateSettings({ promptSuggestionsEnabled: Boolean(checked) })
+            }
+            aria-label={gt`Suggest next prompt`}
+          />
+        }
+      />
+      {settings.promptSuggestionsEnabled ? (
+        <div className="space-y-3 border-t border-border/50 pt-3 pl-4">
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-foreground">
+              {gt`Antigravity / Gemini Vertex AI settings`}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {gt`Optional if T3_VERTEX_API_KEY or VERTEX_API_KEY is set in the server environment. Leave Project and Location empty for Vertex AI Express Mode API keys.`}
+            </p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="space-y-1 sm:col-span-2">
+              <label className="text-xs text-muted-foreground" htmlFor="vertex-prompt-api-key">
+                {gt`Vertex AI API key`}
+              </label>
+              <div className="flex items-center gap-2">
+                <Input
+                  id="vertex-prompt-api-key"
+                  type="password"
+                  size="sm"
+                  value={apiKeyDraft}
+                  onChange={(event) => setApiKeyDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      saveApiKey();
+                    }
+                  }}
+                  placeholder={
+                    hasSavedApiKey
+                      ? gt`Saved (enter a new key to replace)`
+                      : gt`AQ.… or env T3_VERTEX_API_KEY`
+                  }
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={apiKeyDraft.trim().length === 0}
+                  onClick={saveApiKey}
+                >
+                  {gt`Save`}
+                </Button>
+                {hasSavedApiKey ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => updateSettings({ promptSuggestionsVertex: { apiKey: "" } })}
+                  >
+                    {gt`Clear`}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs text-muted-foreground" htmlFor="vertex-prompt-model">
+                {gt`Model`}
+              </label>
+              <Input
+                id="vertex-prompt-model"
+                size="sm"
+                value={modelDraft}
+                onChange={(event) => setModelDraft(event.target.value)}
+                onBlur={() => commitField("model", modelDraft)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    commitField("model", modelDraft);
+                  }
+                }}
+                placeholder={DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs text-muted-foreground" htmlFor="vertex-prompt-project">
+                {gt`GCP Project (optional)`}
+              </label>
+              <Input
+                id="vertex-prompt-project"
+                size="sm"
+                value={projectDraft}
+                onChange={(event) => setProjectDraft(event.target.value)}
+                onBlur={() => commitField("project", projectDraft)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    commitField("project", projectDraft);
+                  }
+                }}
+                placeholder={gt`Express Mode (empty)`}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs text-muted-foreground" htmlFor="vertex-prompt-location">
+                {gt`GCP Location (optional)`}
+              </label>
+              <Input
+                id="vertex-prompt-location"
+                size="sm"
+                value={locationDraft}
+                onChange={(event) => setLocationDraft(event.target.value)}
+                onBlur={() => commitField("location", locationDraft)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    commitField("location", locationDraft);
+                  }
+                }}
+                placeholder="us-central1"
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 

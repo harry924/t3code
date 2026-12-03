@@ -3,7 +3,11 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
+  DEFAULT_PROMPT_SUGGESTIONS_VERTEX_CONFIG,
+  isDelegatedAppThread,
   isOrchestrationV2WorkActive,
+  isSecretReference,
+  type MessageId,
   ModelSelection,
   type OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
@@ -47,6 +51,14 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { normalizeModelMetricLabel } from "../observability/Attributes.ts";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
+import {
+  buildCompactConversationTranscript,
+  requestVertexPromptSuggestion,
+  resolveVertexPromptSuggestionConfig,
+  type VertexPromptSuggestionCurrentTurn,
+} from "./VertexPromptSuggestion.ts";
 import {
   providerSessionsTotal,
   providerTurnDuration,
@@ -389,6 +401,8 @@ export interface ProviderSessionManagerV2LayerOptions {
   readonly idleTimeoutMs?: number;
   readonly maxIdlePinMs?: number;
   readonly configureMcp?: boolean;
+  readonly vertexPromptSuggestionFetch?: typeof fetch;
+  readonly vertexPromptSuggestionEnv?: Readonly<Record<string, string | undefined>>;
 }
 
 function releaseStatusFor(
@@ -500,6 +514,7 @@ export const layerWithOptions = (
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+      const secretResolver = yield* Effect.serviceOption(SecretResolver.SecretResolver);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
@@ -533,6 +548,121 @@ export const layerWithOptions = (
       const promptSuggestionStore = yield* SubscriptionRef.make<
         ReadonlyMap<ThreadId, NonNullable<OrchestrationV2PromptSuggestion>>
       >(new Map());
+      interface PendingAntigravitySuggestionTurn extends VertexPromptSuggestionCurrentTurn {
+        readonly threadId: ThreadId;
+        readonly assistantMessages: Map<MessageId, string>;
+      }
+      const pendingAntigravitySuggestionTurns = new Map<string, PendingAntigravitySuggestionTurn>();
+      const pendingAntigravitySuggestionTurnsByRun = new Map<
+        string,
+        PendingAntigravitySuggestionTurn
+      >();
+      const antigravityPromptSuggestionFibers = new Map<
+        ThreadId,
+        { readonly runId: RunId; readonly fiber: Fiber.Fiber<void, never> }
+      >();
+      const antigravityPromptSuggestionRunIds = new Map<ThreadId, RunId>();
+      const pendingRunKey = (threadId: ThreadId, runId: RunId) => `${threadId}\u0000${runId}`;
+      const writePromptSuggestion = (threadId: ThreadId, runId: RunId, text: string) =>
+        SubscriptionRef.update(promptSuggestionStore, (current) => {
+          const next = new Map(current);
+          next.delete(threadId);
+          next.set(threadId, { runId, text });
+          for (const key of next.keys()) {
+            if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
+            next.delete(key);
+          }
+          return next;
+        });
+      const cancelAntigravityPromptSuggestion = (threadId: ThreadId) =>
+        Effect.suspend(() => {
+          antigravityPromptSuggestionRunIds.delete(threadId);
+          const active = antigravityPromptSuggestionFibers.get(threadId);
+          if (active === undefined) return Effect.void;
+          antigravityPromptSuggestionFibers.delete(threadId);
+          return Fiber.interrupt(active.fiber).pipe(Effect.asVoid);
+        });
+      const resolveVertexPromptSuggestionSettings = Effect.fn(
+        "ProviderSessionManagerV2.resolveVertexPromptSuggestionSettings",
+      )(function* () {
+        const settings = Option.isNone(serverSettings)
+          ? {
+              promptSuggestionsEnabled: false,
+              promptSuggestionsVertex: DEFAULT_PROMPT_SUGGESTIONS_VERTEX_CONFIG,
+            }
+          : yield* serverSettings.value.getSettings.pipe(
+              Effect.orElseSucceed(() => ({
+                promptSuggestionsEnabled: false,
+                promptSuggestionsVertex: DEFAULT_PROMPT_SUGGESTIONS_VERTEX_CONFIG,
+              })),
+            );
+        if (!settings.promptSuggestionsEnabled) return null;
+        const rawApiKey = settings.promptSuggestionsVertex.apiKey;
+        let apiKey = "";
+        if (typeof rawApiKey === "string") {
+          apiKey = rawApiKey;
+        } else if (isSecretReference(rawApiKey) && Option.isSome(secretResolver)) {
+          apiKey = yield* requireSettingsSecret(secretResolver.value, rawApiKey).pipe(
+            Effect.orElseSucceed(() => ""),
+          );
+        }
+        return resolveVertexPromptSuggestionConfig(
+          {
+            ...settings.promptSuggestionsVertex,
+            apiKey,
+          },
+          options.vertexPromptSuggestionEnv ?? process.env,
+        );
+      });
+      const scheduleAntigravityPromptSuggestion = Effect.fn(
+        "ProviderSessionManagerV2.scheduleAntigravityPromptSuggestion",
+      )(function* (turn: PendingAntigravitySuggestionTurn) {
+        yield* cancelAntigravityPromptSuggestion(turn.threadId);
+        antigravityPromptSuggestionRunIds.set(turn.threadId, turn.runId);
+        const fiber = yield* Effect.gen(function* () {
+          const config = yield* resolveVertexPromptSuggestionSettings();
+          if (config === null) return;
+          const records = yield* projectionStore
+            .getThreadRecords(turn.threadId, ["messages"])
+            .pipe(Effect.orElseSucceed(() => ({ messages: [] })));
+          const transcript = buildCompactConversationTranscript(records.messages, turn);
+          if (transcript === null) return;
+          const suggestion = yield* requestVertexPromptSuggestion(
+            config,
+            transcript,
+            turn,
+            options.vertexPromptSuggestionFetch === undefined
+              ? undefined
+              : { fetchImpl: options.vertexPromptSuggestionFetch },
+          );
+          if (suggestion === null) return;
+          if (antigravityPromptSuggestionRunIds.get(turn.threadId) !== turn.runId) return;
+          yield* writePromptSuggestion(turn.threadId, turn.runId, suggestion);
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logDebug("orchestration-v2.antigravity-prompt-suggestion-failed", {
+              threadId: turn.threadId,
+              runId: turn.runId,
+              cause,
+            }),
+          ),
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (antigravityPromptSuggestionRunIds.get(turn.threadId) === turn.runId) {
+                antigravityPromptSuggestionRunIds.delete(turn.threadId);
+              }
+              const current = antigravityPromptSuggestionFibers.get(turn.threadId);
+              if (current?.runId === turn.runId) {
+                antigravityPromptSuggestionFibers.delete(turn.threadId);
+              }
+            }),
+          ),
+          Effect.forkIn(layerScope),
+        );
+        if (antigravityPromptSuggestionRunIds.get(turn.threadId) === turn.runId) {
+          antigravityPromptSuggestionFibers.set(turn.threadId, { runId: turn.runId, fiber });
+        }
+      });
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -2893,19 +3023,61 @@ export const layerWithOptions = (
               Effect.map(({ loaded }) => loaded),
             ),
           startTurn: (input) =>
-            busyTurn(input, () =>
-              agentFeedbackMode.pipe(
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
-                turnMetrics("send", input.modelSelection.model),
+            cancelAntigravityPromptSuggestion(input.threadId).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  if (runtime.driver !== "antigravity" || isDelegatedAppThread(input.appThread)) {
+                    return;
+                  }
+                  const turnKey = busyTurnKey(input.providerThread.id, input.runOrdinal);
+                  const pending: PendingAntigravitySuggestionTurn = {
+                    threadId: input.threadId,
+                    runId: input.runId,
+                    message: input.message,
+                    ...(input.inlineContextLength === undefined
+                      ? {}
+                      : { inlineContextLength: input.inlineContextLength }),
+                    assistantMessages: new Map(),
+                  };
+                  pendingAntigravitySuggestionTurns.set(turnKey, pending);
+                  pendingAntigravitySuggestionTurnsByRun.set(
+                    pendingRunKey(input.threadId, input.runId),
+                    pending,
+                  );
+                }),
+              ),
+              Effect.andThen(
+                busyTurn(input, () =>
+                  agentFeedbackMode.pipe(
+                    Effect.flatMap((agentFeedback) =>
+                      runtime.startTurn({ ...input, agentFeedback }),
+                    ),
+                    turnMetrics("send", input.modelSelection.model),
+                  ),
+                ).pipe(
+                  Effect.onError(() =>
+                    Effect.sync(() => {
+                      const turnKey = busyTurnKey(input.providerThread.id, input.runOrdinal);
+                      pendingAntigravitySuggestionTurns.delete(turnKey);
+                      pendingAntigravitySuggestionTurnsByRun.delete(
+                        pendingRunKey(input.threadId, input.runId),
+                      );
+                    }),
+                  ),
+                ),
               ),
             ),
           ...(runtime.resumeTurn === undefined
             ? {}
             : {
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
-                  busyTurn(input, () =>
-                    runtime.resumeTurn!(input).pipe(
-                      turnMetrics("resume", input.modelSelection.model),
+                  cancelAntigravityPromptSuggestion(input.threadId).pipe(
+                    Effect.andThen(
+                      busyTurn(input, () =>
+                        runtime.resumeTurn!(input).pipe(
+                          turnMetrics("resume", input.modelSelection.model),
+                        ),
+                      ),
                     ),
                   ),
               }),
@@ -2913,9 +3085,13 @@ export const layerWithOptions = (
             ? {}
             : {
                 compactThread: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
-                  busyTurn(input, () =>
-                    runtime.compactThread!(input).pipe(
-                      turnMetrics("compact", input.modelSelection.model),
+                  cancelAntigravityPromptSuggestion(input.threadId).pipe(
+                    Effect.andThen(
+                      busyTurn(input, () =>
+                        runtime.compactThread!(input).pipe(
+                          turnMetrics("compact", input.modelSelection.model),
+                        ),
+                      ),
                     ),
                   ),
               }),
@@ -3200,23 +3376,43 @@ export const layerWithOptions = (
               );
             }
             if (nativeEvent.type === "prompt_suggestion.updated") {
-              return SubscriptionRef.update(promptSuggestionStore, (current) => {
-                const next = new Map(current);
-                next.delete(nativeEvent.threadId);
-                next.set(nativeEvent.threadId, {
-                  runId: nativeEvent.runId,
-                  text: nativeEvent.text,
-                });
-                for (const threadId of next.keys()) {
-                  if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
-                  next.delete(threadId);
-                }
-                return next;
-              });
+              return writePromptSuggestion(
+                nativeEvent.threadId,
+                nativeEvent.runId,
+                nativeEvent.text,
+              );
+            }
+            if (
+              nativeEvent.type === "message.updated" &&
+              nativeEvent.driver === "antigravity" &&
+              nativeEvent.message.role === "assistant" &&
+              nativeEvent.message.runId !== null
+            ) {
+              const pending = pendingAntigravitySuggestionTurnsByRun.get(
+                pendingRunKey(nativeEvent.message.threadId, nativeEvent.message.runId),
+              );
+              if (pending !== undefined) {
+                pending.assistantMessages.set(nativeEvent.message.id, nativeEvent.message.text);
+              }
             }
             const tracked = retryStalls.track(nativeEvent);
             const event = tracked.event;
             const armRetryStall = retryStalls.update(tracked);
+            const triggerAntigravityPromptSuggestion = (() => {
+              if (event.type !== "turn.terminal" || event.driver !== "antigravity") {
+                return Effect.void;
+              }
+              const turnKey = busyTurnKey(event.providerThreadId, event.runOrdinal);
+              const pending = pendingAntigravitySuggestionTurns.get(turnKey);
+              if (pending === undefined) return Effect.void;
+              pendingAntigravitySuggestionTurns.delete(turnKey);
+              pendingAntigravitySuggestionTurnsByRun.delete(
+                pendingRunKey(pending.threadId, pending.runId),
+              );
+              return event.status === "completed"
+                ? scheduleAntigravityPromptSuggestion(pending)
+                : Effect.void;
+            })();
             const releaseLiveOutput =
               event.type === "turn_item.updated" &&
               event.turnItem.type === "command_execution" &&
@@ -3246,6 +3442,7 @@ export const layerWithOptions = (
                   ? Effect.void
                   : touchActivity(entry.runtime.providerSessionId, { providerActivity: true }),
             ).pipe(
+              Effect.andThen(triggerAntigravityPromptSuggestion),
               Effect.andThen(armRetryStall),
               Effect.andThen(
                 event.type === "provider_session.updated"

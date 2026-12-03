@@ -1421,6 +1421,25 @@ const UsageHistoryRetentionDays = Schema.Union([
   Schema.Literal("unlimited"),
 ]);
 
+export const DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL = "gemini-3.1-flash-lite";
+
+export const PromptSuggestionsVertexConfig = Schema.Struct({
+  apiKey: SettingsSecretValue.pipe(secretSetting, Schema.withDecodingDefault(Effect.succeed(""))),
+  model: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  project: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  location: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  endpoint: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+export type PromptSuggestionsVertexConfig = typeof PromptSuggestionsVertexConfig.Type;
+
+export const DEFAULT_PROMPT_SUGGESTIONS_VERTEX_CONFIG: PromptSuggestionsVertexConfig = {
+  apiKey: "",
+  model: "",
+  project: "",
+  location: "",
+  endpoint: "",
+};
+
 const CloudSpeechCredential = SettingsSecretValue.pipe(
   Schema.withDecodingDefault(Effect.succeed("")),
 );
@@ -1560,8 +1579,12 @@ export const ServerSettings = Schema.Struct({
   workflowSkippedRunsKept: WorkflowSkippedRunsKept.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT)),
   ),
-  /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
+  /** Beta: Claude, Codex, and Antigravity (via Vertex AI) predict the next prompt after completed turns. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Optional Vertex AI configuration for predicting the next prompt after Antigravity/Gemini turns. */
+  promptSuggestionsVertex: PromptSuggestionsVertexConfig.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROMPT_SUGGESTIONS_VERTEX_CONFIG)),
+  ),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -2006,6 +2029,15 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
+  promptSuggestionsVertex: Schema.optionalKey(
+    Schema.Struct({
+      apiKey: Schema.optionalKey(SettingsSecretValue),
+      model: Schema.optionalKey(TrimmedString),
+      project: Schema.optionalKey(TrimmedString),
+      location: Schema.optionalKey(TrimmedString),
+      endpoint: Schema.optionalKey(TrimmedString),
+    }),
+  ),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
       schemaVersion: Schema.optionalKey(Schema.Literal(1)),
