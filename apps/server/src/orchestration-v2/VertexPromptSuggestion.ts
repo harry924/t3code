@@ -3,6 +3,7 @@ import {
   type MessageId,
   type OrchestrationV2ConversationMessage,
   type PromptSuggestionsVertexConfig,
+  type PromptSuggestionsVertexThinkingLevel,
 } from "@t3tools/contracts";
 import type { ProviderAdapterV2TurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Duration from "effect/Duration";
@@ -29,6 +30,7 @@ const VERTEX_REQUEST_TIMEOUT = Duration.seconds(10);
 export interface ResolvedVertexPromptSuggestionConfig {
   readonly apiKey: string;
   readonly model: string;
+  readonly thinkingLevel: PromptSuggestionsVertexThinkingLevel;
   readonly project: string;
   readonly location: string;
   readonly endpoint: string;
@@ -52,6 +54,7 @@ const firstNonEmpty = (...values: ReadonlyArray<string | undefined>): string => 
 export function resolveVertexPromptSuggestionConfig(
   settings: Pick<PromptSuggestionsVertexConfig, "model" | "project" | "location" | "endpoint"> & {
     readonly apiKey: string;
+    readonly thinkingLevel?: PromptSuggestionsVertexThinkingLevel;
   },
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): ResolvedVertexPromptSuggestionConfig | null {
@@ -69,6 +72,15 @@ export function resolveVertexPromptSuggestionConfig(
     env.VERTEX_PROMPT_SUGGESTION_MODEL,
     DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
   );
+  const rawThinkingLevel =
+    settings.thinkingLevel ??
+    (firstNonEmpty(env.T3_VERTEX_PROMPT_SUGGESTION_THINKING_LEVEL) as
+      | PromptSuggestionsVertexThinkingLevel
+      | "");
+  const thinkingLevel: PromptSuggestionsVertexThinkingLevel =
+    rawThinkingLevel === "minimal" || rawThinkingLevel === "low" || rawThinkingLevel === "medium"
+      ? rawThinkingLevel
+      : "auto";
   const project = firstNonEmpty(settings.project, env.T3_VERTEX_PROJECT, env.GOOGLE_CLOUD_PROJECT);
   const location = firstNonEmpty(
     settings.location,
@@ -80,6 +92,7 @@ export function resolveVertexPromptSuggestionConfig(
   return {
     apiKey,
     model,
+    thinkingLevel,
     project,
     location,
     endpoint,
@@ -99,11 +112,12 @@ export function buildVertexGenerateContentUrl(
     return `${trimmed}/v1/publishers/google/models/${encodedModel}:generateContent`;
   }
 
-  if (config.project && config.location) {
+  if (config.project) {
+    const location = config.location || "global";
     const encodedProject = encodeURIComponent(config.project);
-    const encodedLocation = encodeURIComponent(config.location);
+    const encodedLocation = encodeURIComponent(location);
     const base =
-      config.location === "global"
+      location === "global"
         ? VERTEX_EXPRESS_BASE_URL
         : `https://${encodedLocation}-aiplatform.googleapis.com`;
     return `${base}/v1/projects/${encodedProject}/locations/${encodedLocation}/publishers/google/models/${encodedModel}:generateContent`;
@@ -251,12 +265,29 @@ export function requestVertexPromptSuggestion(
   const fetchImpl = options?.fetchImpl ?? fetch;
   const timeout = options?.timeout ?? VERTEX_REQUEST_TIMEOUT;
   const url = buildVertexGenerateContentUrl(config);
+  const isGemini4 = config.model.startsWith("gemini-4");
+  const isGemini3 = config.model.startsWith("gemini-3");
+  const isPro = config.model.toLowerCase().includes("pro");
+  let resolvedThinkingLevel: "MINIMAL" | "LOW" | "MEDIUM" | undefined;
+  if (config.thinkingLevel !== "auto") {
+    resolvedThinkingLevel = config.thinkingLevel.toUpperCase() as "MINIMAL" | "LOW" | "MEDIUM";
+  } else if (isGemini4 || (isGemini3 && isPro)) {
+    resolvedThinkingLevel = "LOW";
+  } else if (isGemini3) {
+    resolvedThinkingLevel = "MINIMAL";
+  }
+
   const generationConfig: Record<string, unknown> = {
-    maxOutputTokens: 128,
+    // Gemini 4 / Pro count thinking tokens toward maxOutputTokens, so LOW/MEDIUM need headroom.
+    maxOutputTokens:
+      resolvedThinkingLevel === "LOW" || resolvedThinkingLevel === "MEDIUM" ? 1024 : 256,
     temperature: 0.2,
   };
-  if (config.model.startsWith("gemini-3")) {
-    generationConfig.thinkingConfig = { thinkingLevel: "MINIMAL" };
+  if (resolvedThinkingLevel !== undefined) {
+    generationConfig.thinkingConfig = {
+      thinkingLevel: resolvedThinkingLevel,
+      includeThoughts: false,
+    };
   } else if (config.model.startsWith("gemini-2.5-")) {
     generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }

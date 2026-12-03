@@ -91,6 +91,7 @@ describe("VertexPromptSuggestion", () => {
     assert.deepEqual(fromEnv, {
       apiKey: "AQ.env-key",
       model: "gemini-2.5-flash",
+      thinkingLevel: "auto",
       project: "",
       location: "",
       endpoint: "",
@@ -111,6 +112,7 @@ describe("VertexPromptSuggestion", () => {
     assert.deepEqual(fromSettings, {
       apiKey: "AQ.settings-key",
       model: DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
+      thinkingLevel: "auto",
       project: "my-proj",
       location: "us-central1",
       endpoint: "",
@@ -146,6 +148,16 @@ describe("VertexPromptSuggestion", () => {
         endpoint: "",
       }),
       "https://aiplatform.googleapis.com/v1/projects/proj-1/locations/global/publishers/google/models/gemini-2.5-flash-lite:generateContent",
+    );
+
+    assert.equal(
+      buildVertexGenerateContentUrl({
+        model: "gemini-4-hydrogen",
+        project: "proj-1",
+        location: "",
+        endpoint: "",
+      }),
+      "https://aiplatform.googleapis.com/v1/projects/proj-1/locations/global/publishers/google/models/gemini-4-hydrogen:generateContent",
     );
 
     assert.equal(
@@ -255,6 +267,7 @@ describe("VertexPromptSuggestion", () => {
         {
           apiKey: "AQ.test-key",
           model: "gemini-3.1-flash-lite",
+          thinkingLevel: "auto",
           project: "",
           location: "",
           endpoint: "",
@@ -272,7 +285,35 @@ describe("VertexPromptSuggestion", () => {
       assert.equal(capturedHeaders["x-goog-api-key"], "AQ.test-key");
       assert.deepEqual((capturedBody.generationConfig as Record<string, unknown>).thinkingConfig, {
         thinkingLevel: "MINIMAL",
+        includeThoughts: false,
       });
+
+      const gemini4Suggestion = yield* requestVertexPromptSuggestion(
+        {
+          apiKey: "AQ.test-key",
+          model: "gemini-4-hydrogen",
+          thinkingLevel: "auto",
+          project: "70144859237",
+          location: "",
+          endpoint: "",
+        },
+        "User: Implement feature\n\nAssistant: Done implementing feature.",
+        makeCurrentTurn(),
+        { fetchImpl: mockFetch },
+      );
+      assert.equal(gemini4Suggestion, "Run pnpm typecheck and commit");
+      assert.equal(
+        capturedUrl,
+        "https://aiplatform.googleapis.com/v1/projects/70144859237/locations/global/publishers/google/models/gemini-4-hydrogen:generateContent",
+      );
+      assert.deepEqual((capturedBody.generationConfig as Record<string, unknown>).thinkingConfig, {
+        thinkingLevel: "LOW",
+        includeThoughts: false,
+      });
+      assert.equal(
+        (capturedBody.generationConfig as Record<string, unknown>).maxOutputTokens,
+        1024,
+      );
 
       // Verify interruption aborts the in-flight HTTP request
       const started = yield* Deferred.make<void>();
@@ -292,6 +333,7 @@ describe("VertexPromptSuggestion", () => {
           {
             apiKey: "AQ.test-key",
             model: "gemini-2.5-flash-lite",
+            thinkingLevel: "auto",
             project: "",
             location: "",
             endpoint: "",

@@ -8,6 +8,7 @@ import {
   DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
+  type PromptSuggestionsVertexThinkingLevel,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 
@@ -282,17 +283,48 @@ export function WorkflowSkippedRunsRow() {
   );
 }
 
+const VERTEX_PROMPT_PRESET_VALUES = new Set<string>([
+  DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
+  "gemini-4-hydrogen",
+  "gemini-4-neon",
+  "gemini-3-flash-preview",
+]);
+
 function PromptSuggestionsRow() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const gt = useGT();
+  const modelPresets = [
+    {
+      value: DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
+      label: gt`Gemini 3.1 Flash-Lite (fastest)`,
+    },
+    { value: "gemini-4-hydrogen", label: gt`Gemini 4 Hydrogen (GCP Project, global)` },
+    { value: "gemini-4-neon", label: gt`Gemini 4 Neon (GCP Project, global)` },
+    { value: "gemini-3-flash-preview", label: gt`Gemini 3 Flash Preview` },
+    { value: "__custom__", label: gt`Custom model…` },
+  ] as const;
+  const thinkingLevelOptions: ReadonlyArray<{
+    readonly value: PromptSuggestionsVertexThinkingLevel;
+    readonly label: string;
+  }> = [
+    { value: "auto", label: gt`Auto (Minimal on 3.1 Flash, Low on Gemini 4)` },
+    { value: "minimal", label: gt`Minimal (Gemini 3 Flash only)` },
+    { value: "low", label: gt`Low` },
+    { value: "medium", label: gt`Medium` },
+  ];
   const vertex = settings.promptSuggestionsVertex;
   const hasSavedApiKey = typeof vertex.apiKey === "string" ? vertex.apiKey.length > 0 : true;
+  const effectiveModel = vertex.model || DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL;
+  const isPresetModel = VERTEX_PROMPT_PRESET_VALUES.has(effectiveModel);
+  const [customModelMode, setCustomModelMode] = useState(!isPresetModel);
   const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [modelDraft, setModelDraft] = useState(vertex.model);
   const [projectDraft, setProjectDraft] = useState(vertex.project);
   const [locationDraft, setLocationDraft] = useState(vertex.location);
+
+  const selectedModelValue = customModelMode || !isPresetModel ? "__custom__" : effectiveModel;
 
   const saveApiKey = () => {
     const trimmed = apiKeyDraft.trim();
@@ -332,7 +364,7 @@ function PromptSuggestionsRow() {
               {gt`Antigravity / Gemini Vertex AI settings`}
             </div>
             <p className="text-xs text-muted-foreground">
-              {gt`Optional if T3_VERTEX_API_KEY or VERTEX_API_KEY is set in the server environment. Leave Project and Location empty for Vertex AI Express Mode API keys.`}
+              {gt`Optional if T3_VERTEX_API_KEY or VERTEX_API_KEY is set in the server environment. Leave Project empty for Express Mode (Gemini 3.1 Flash-Lite), or enter your GCP Project (with Location empty for global) to use Gemini 4 Hydrogen / Neon.`}
             </p>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -384,20 +416,77 @@ function PromptSuggestionsRow() {
               <label className="text-xs text-muted-foreground" htmlFor="vertex-prompt-model">
                 {gt`Model`}
               </label>
-              <Input
-                id="vertex-prompt-model"
-                size="sm"
-                value={modelDraft}
-                onChange={(event) => setModelDraft(event.target.value)}
-                onBlur={() => commitField("model", modelDraft)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    commitField("model", modelDraft);
+              <Select
+                value={selectedModelValue}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  if (value === "__custom__") {
+                    setCustomModelMode(true);
+                    return;
                   }
+                  setCustomModelMode(false);
+                  setModelDraft(value === DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL ? "" : value);
+                  updateSettings({
+                    promptSuggestionsVertex: {
+                      model: value === DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL ? "" : value,
+                    },
+                  });
                 }}
-                placeholder={DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL}
-              />
+              >
+                <SelectTrigger id="vertex-prompt-model" size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  {modelPresets.map((preset) => (
+                    <SelectItem key={preset.value} value={preset.value}>
+                      {preset.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              {selectedModelValue === "__custom__" ? (
+                <Input
+                  id="vertex-prompt-model-custom"
+                  size="sm"
+                  value={modelDraft}
+                  onChange={(event) => setModelDraft(event.target.value)}
+                  onBlur={() => commitField("model", modelDraft)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      commitField("model", modelDraft);
+                    }
+                  }}
+                  placeholder={gt`e.g. gemini-4-flash`}
+                />
+              ) : null}
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs text-muted-foreground" htmlFor="vertex-prompt-thinking">
+                {gt`Thinking level`}
+              </label>
+              <Select
+                value={vertex.thinkingLevel}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  updateSettings({
+                    promptSuggestionsVertex: {
+                      thinkingLevel: value as PromptSuggestionsVertexThinkingLevel,
+                    },
+                  });
+                }}
+              >
+                <SelectTrigger id="vertex-prompt-thinking" size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  {thinkingLevelOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground" htmlFor="vertex-prompt-project">
@@ -434,7 +523,7 @@ function PromptSuggestionsRow() {
                     commitField("location", locationDraft);
                   }
                 }}
-                placeholder="us-central1"
+                placeholder={gt`global (default)`}
               />
             </div>
           </div>

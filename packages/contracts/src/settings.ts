@@ -1423,9 +1423,20 @@ const UsageHistoryRetentionDays = Schema.Union([
 
 export const DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL = "gemini-3.1-flash-lite";
 
+export const PromptSuggestionsVertexThinkingLevel = Schema.Literals([
+  "auto",
+  "minimal",
+  "low",
+  "medium",
+]);
+export type PromptSuggestionsVertexThinkingLevel = typeof PromptSuggestionsVertexThinkingLevel.Type;
+
 export const PromptSuggestionsVertexConfig = Schema.Struct({
   apiKey: SettingsSecretValue.pipe(secretSetting, Schema.withDecodingDefault(Effect.succeed(""))),
   model: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  thinkingLevel: PromptSuggestionsVertexThinkingLevel.pipe(
+    Schema.withDecodingDefault(Effect.succeed("auto" as const)),
+  ),
   project: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   location: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   endpoint: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -1435,6 +1446,7 @@ export type PromptSuggestionsVertexConfig = typeof PromptSuggestionsVertexConfig
 export const DEFAULT_PROMPT_SUGGESTIONS_VERTEX_CONFIG: PromptSuggestionsVertexConfig = {
   apiKey: "",
   model: "",
+  thinkingLevel: "auto",
   project: "",
   location: "",
   endpoint: "",
@@ -2033,6 +2045,7 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Struct({
       apiKey: Schema.optionalKey(SettingsSecretValue),
       model: Schema.optionalKey(TrimmedString),
+      thinkingLevel: Schema.optionalKey(PromptSuggestionsVertexThinkingLevel),
       project: Schema.optionalKey(TrimmedString),
       location: Schema.optionalKey(TrimmedString),
       endpoint: Schema.optionalKey(TrimmedString),
