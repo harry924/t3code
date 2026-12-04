@@ -12,6 +12,7 @@ import {
   type OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderSession,
+  type OrchestrationV2GenerateDetailedPromptSuggestionsResult,
   type OrchestrationV2PromptSuggestion,
   type OrchestrationV2RestartCancelledBackgroundWork as Work,
   type OrchestrationV2ProviderThread,
@@ -55,6 +56,8 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import {
   buildCompactConversationTranscript,
+  buildDetailedConversationTranscript,
+  requestDetailedVertexPromptSuggestions,
   requestVertexPromptSuggestion,
   resolveVertexPromptSuggestionConfig,
   type VertexPromptSuggestionCurrentTurn,
@@ -350,6 +353,11 @@ export interface ProviderSessionManagerV2Shape {
   readonly subscribePromptSuggestion: (
     threadId: ThreadId,
   ) => Stream.Stream<OrchestrationV2PromptSuggestion>;
+  /** On-demand detailed prompt suggestions generated via Vertex AI. */
+  readonly generateDetailedPromptSuggestions: (input: {
+    readonly threadId: ThreadId;
+    readonly draft?: string | undefined;
+  }) => Effect.Effect<OrchestrationV2GenerateDetailedPromptSuggestionsResult>;
 }
 
 export class ProviderSessionManagerV2 extends Context.Service<
@@ -584,7 +592,7 @@ export const layerWithOptions = (
         });
       const resolveVertexPromptSuggestionSettings = Effect.fn(
         "ProviderSessionManagerV2.resolveVertexPromptSuggestionSettings",
-      )(function* () {
+      )(function* (requireEnabled = true) {
         const settings = Option.isNone(serverSettings)
           ? {
               promptSuggestionsEnabled: false,
@@ -596,7 +604,7 @@ export const layerWithOptions = (
                 promptSuggestionsVertex: DEFAULT_PROMPT_SUGGESTIONS_VERTEX_CONFIG,
               })),
             );
-        if (!settings.promptSuggestionsEnabled) return null;
+        if (requireEnabled && !settings.promptSuggestionsEnabled) return null;
         const rawApiKey = settings.promptSuggestionsVertex.apiKey;
         let apiKey = "";
         if (typeof rawApiKey === "string") {
@@ -4207,6 +4215,29 @@ export const layerWithOptions = (
             ),
             Stream.changes,
           ),
+        generateDetailedPromptSuggestions: Effect.fn(
+          "ProviderSessionManagerV2.generateDetailedPromptSuggestions",
+        )(function* (input) {
+          const config = yield* resolveVertexPromptSuggestionSettings(false);
+          if (config === null) {
+            return {
+              suggestions: [],
+              error: "Configure a Vertex AI API key in Settings → Labs → Prompt suggestions first.",
+            };
+          }
+          const records = yield* projectionStore
+            .getThreadRecords(input.threadId, ["messages"])
+            .pipe(Effect.orElseSucceed(() => ({ messages: [] })));
+          const transcript = buildDetailedConversationTranscript(records.messages);
+          return yield* requestDetailedVertexPromptSuggestions(
+            config,
+            transcript,
+            input.draft,
+            options.vertexPromptSuggestionFetch === undefined
+              ? undefined
+              : { fetchImpl: options.vertexPromptSuggestionFetch },
+          );
+        }),
       } satisfies ProviderSessionManagerV2Shape);
     }),
   );

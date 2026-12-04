@@ -4315,6 +4315,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   subscribeThread: "orchestration.subscribeThread",
   subscribeCommandOutput: "orchestration.subscribeCommandOutput",
   subscribePromptSuggestion: "orchestration.subscribePromptSuggestion",
+  generateDetailedPromptSuggestions: "orchestration.generateDetailedPromptSuggestions",
 } as const;
 
 export const OrchestrationV2SubscribeCommandOutputInput = Schema.Struct({
@@ -4353,6 +4354,35 @@ export const OrchestrationV2PromptSuggestion = Schema.NullOr(
   Schema.Struct({ runId: RunId, text: Schema.String }),
 );
 export type OrchestrationV2PromptSuggestion = typeof OrchestrationV2PromptSuggestion.Type;
+
+export const DetailedPromptSuggestionCategory = Schema.Literals([
+  "explain",
+  "implement",
+  "verify",
+  "refine",
+]);
+export type DetailedPromptSuggestionCategory = typeof DetailedPromptSuggestionCategory.Type;
+
+export const DetailedPromptSuggestionItem = Schema.Struct({
+  category: DetailedPromptSuggestionCategory,
+  title: Schema.String,
+  prompt: Schema.String,
+});
+export type DetailedPromptSuggestionItem = typeof DetailedPromptSuggestionItem.Type;
+
+export const OrchestrationV2GenerateDetailedPromptSuggestionsInput = Schema.Struct({
+  threadId: ThreadId,
+  draft: Schema.optional(Schema.String),
+});
+export type OrchestrationV2GenerateDetailedPromptSuggestionsInput =
+  typeof OrchestrationV2GenerateDetailedPromptSuggestionsInput.Type;
+
+export const OrchestrationV2GenerateDetailedPromptSuggestionsResult = Schema.Struct({
+  suggestions: Schema.Array(DetailedPromptSuggestionItem),
+  error: Schema.optional(Schema.String),
+});
+export type OrchestrationV2GenerateDetailedPromptSuggestionsResult =
+  typeof OrchestrationV2GenerateDetailedPromptSuggestionsResult.Type;
 
 export const OrchestrationV2ArchivedShellSnapshot = Schema.Struct({
   schemaVersion: PositiveInt,
@@ -5046,6 +5076,10 @@ export const OrchestrationV2RpcSchemas = {
   subscribePromptSuggestion: {
     input: OrchestrationV2SubscribePromptSuggestionInput,
     output: OrchestrationV2PromptSuggestion,
+  },
+  generateDetailedPromptSuggestions: {
+    input: OrchestrationV2GenerateDetailedPromptSuggestionsInput,
+    output: OrchestrationV2GenerateDetailedPromptSuggestionsResult,
   },
 } as const;
 

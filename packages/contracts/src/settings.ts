@@ -1430,6 +1430,7 @@ export const PromptSuggestionsVertexThinkingLevel = Schema.Literals([
   "minimal",
   "low",
   "medium",
+  "high",
 ]);
 export type PromptSuggestionsVertexThinkingLevel = typeof PromptSuggestionsVertexThinkingLevel.Type;
 
@@ -1437,6 +1438,10 @@ export const PromptSuggestionsVertexConfig = Schema.Struct({
   apiKey: SettingsSecretValue.pipe(secretSetting, Schema.withDecodingDefault(Effect.succeed(""))),
   model: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   thinkingLevel: PromptSuggestionsVertexThinkingLevel.pipe(
+    Schema.withDecodingDefault(Effect.succeed("auto" as const)),
+  ),
+  detailedModel: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  detailedThinkingLevel: PromptSuggestionsVertexThinkingLevel.pipe(
     Schema.withDecodingDefault(Effect.succeed("auto" as const)),
   ),
   project: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -1449,6 +1454,8 @@ export const DEFAULT_PROMPT_SUGGESTIONS_VERTEX_CONFIG: PromptSuggestionsVertexCo
   apiKey: "",
   model: "",
   thinkingLevel: "auto",
+  detailedModel: "",
+  detailedThinkingLevel: "auto",
   project: "",
   location: "",
   endpoint: "",
@@ -2050,6 +2057,8 @@ export const ServerSettingsPatch = Schema.Struct({
       apiKey: Schema.optionalKey(SettingsSecretValue),
       model: Schema.optionalKey(TrimmedString),
       thinkingLevel: Schema.optionalKey(PromptSuggestionsVertexThinkingLevel),
+      detailedModel: Schema.optionalKey(TrimmedString),
+      detailedThinkingLevel: Schema.optionalKey(PromptSuggestionsVertexThinkingLevel),
       project: Schema.optionalKey(TrimmedString),
       location: Schema.optionalKey(TrimmedString),
       endpoint: Schema.optionalKey(TrimmedString),

@@ -225,6 +225,7 @@ function layerSessions(
       releaseUnlessBusy: () => Effect.succeed(true),
       forgetLoadedProviderThread: () => Effect.void,
       subscribePromptSuggestion: () => Stream.empty,
+      generateDetailedPromptSuggestions: () => Effect.succeed({ suggestions: [] }),
     }),
   );
 }

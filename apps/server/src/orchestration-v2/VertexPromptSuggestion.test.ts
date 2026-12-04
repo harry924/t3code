@@ -14,7 +14,10 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   buildCompactConversationTranscript,
+  buildDetailedConversationTranscript,
   buildVertexGenerateContentUrl,
+  parseDetailedVertexPromptSuggestions,
+  requestDetailedVertexPromptSuggestions,
   requestVertexPromptSuggestion,
   resolveVertexPromptSuggestionConfig,
   sanitizeVertexPromptSuggestion,
@@ -92,6 +95,8 @@ describe("VertexPromptSuggestion", () => {
       apiKey: "AQ.env-key",
       model: "gemini-2.5-flash",
       thinkingLevel: "auto",
+      detailedModel: "gemini-2.5-flash",
+      detailedThinkingLevel: "auto",
       project: "",
       location: "",
       endpoint: "",
@@ -113,8 +118,34 @@ describe("VertexPromptSuggestion", () => {
       apiKey: "AQ.settings-key",
       model: DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
       thinkingLevel: "auto",
+      detailedModel: DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
+      detailedThinkingLevel: "auto",
       project: "my-proj",
       location: "us-central1",
+      endpoint: "",
+    });
+
+    const withDetailedOverride = resolveVertexPromptSuggestionConfig(
+      {
+        apiKey: "AQ.settings-key",
+        model: "gemini-4-hydrogen",
+        thinkingLevel: "low",
+        detailedModel: "gemini-4-neon",
+        detailedThinkingLevel: "medium",
+        project: "my-proj",
+        location: "global",
+        endpoint: "",
+      },
+      {},
+    );
+    assert.deepEqual(withDetailedOverride, {
+      apiKey: "AQ.settings-key",
+      model: "gemini-4-hydrogen",
+      thinkingLevel: "low",
+      detailedModel: "gemini-4-neon",
+      detailedThinkingLevel: "medium",
+      project: "my-proj",
+      location: "global",
       endpoint: "",
     });
   });
@@ -233,7 +264,8 @@ describe("VertexPromptSuggestion", () => {
     assert.isNull(sanitizeVertexPromptSuggestion("   ", turn));
     assert.isNull(sanitizeVertexPromptSuggestion("Delegated task completed", turn));
     assert.isNull(sanitizeVertexPromptSuggestion("Describe this screenshot", turn));
-    assert.isNull(sanitizeVertexPromptSuggestion("a".repeat(201), turn));
+    assert.equal(sanitizeVertexPromptSuggestion("a".repeat(350), turn), "a".repeat(350));
+    assert.isNull(sanitizeVertexPromptSuggestion("a".repeat(401), turn));
   });
 
   it.effect("requests a prompt suggestion from Vertex AI and aborts on fiber interruption", () =>
@@ -268,6 +300,8 @@ describe("VertexPromptSuggestion", () => {
           apiKey: "AQ.test-key",
           model: "gemini-3.1-flash-lite",
           thinkingLevel: "auto",
+          detailedModel: "gemini-3.1-flash-lite",
+          detailedThinkingLevel: "auto",
           project: "",
           location: "",
           endpoint: "",
@@ -293,6 +327,8 @@ describe("VertexPromptSuggestion", () => {
           apiKey: "AQ.test-key",
           model: "gemini-4-hydrogen",
           thinkingLevel: "auto",
+          detailedModel: "gemini-4-hydrogen",
+          detailedThinkingLevel: "auto",
           project: "70144859237",
           location: "",
           endpoint: "",
@@ -334,6 +370,8 @@ describe("VertexPromptSuggestion", () => {
             apiKey: "AQ.test-key",
             model: "gemini-2.5-flash-lite",
             thinkingLevel: "auto",
+            detailedModel: "gemini-2.5-flash-lite",
+            detailedThinkingLevel: "auto",
             project: "",
             location: "",
             endpoint: "",
@@ -346,6 +384,133 @@ describe("VertexPromptSuggestion", () => {
       yield* Deferred.await(started);
       yield* Fiber.interrupt(fiber);
       assert.isTrue(aborted);
+    }),
+  );
+
+  it("parses detailed prompt suggestions from JSON and fenced blocks", () => {
+    const parsed = parseDetailedVertexPromptSuggestions(
+      '```json\n{"suggestions":[{"category":"explain","title":"Explain auth flow","prompt":"Walk me through how authentication tokens work end to end."},{"category":"unknown","title":"Add retry logic","prompt":"Implement exponential backoff on transient failures."}]}\n```',
+    );
+    assert.deepEqual(parsed, [
+      {
+        category: "explain",
+        title: "Explain auth flow",
+        prompt: "Walk me through how authentication tokens work end to end.",
+      },
+      {
+        category: "implement",
+        title: "Add retry logic",
+        prompt: "Implement exponential backoff on transient failures.",
+      },
+    ]);
+    assert.deepEqual(parseDetailedVertexPromptSuggestions("not json"), []);
+  });
+
+  it("builds detailed transcript from persisted messages", () => {
+    const persisted = [
+      makeMessage({ id: "u1", role: "user", text: "How does routing work?", runId: run1 }),
+      makeMessage({ id: "sys", role: "system", text: "ignored", runId: run1 }),
+      makeMessage({
+        id: "a1",
+        role: "assistant",
+        text: "Routing uses TanStack Router in apps/web.",
+        runId: run1,
+      }),
+    ];
+    assert.equal(
+      buildDetailedConversationTranscript(persisted),
+      "User: How does routing work?\n\nAssistant: Routing uses TanStack Router in apps/web.",
+    );
+    assert.isNull(buildDetailedConversationTranscript([]));
+  });
+
+  it.effect("requests structured detailed prompt suggestions and handles HTTP errors", () =>
+    Effect.gen(function* () {
+      let capturedBody: Record<string, unknown> = {};
+      const okFetch: typeof fetch = async (_input, init) => {
+        capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { text: "internal reasoning", thought: true },
+                    {
+                      text: JSON.stringify({
+                        suggestions: [
+                          {
+                            category: "refine",
+                            title: "Polish my draft",
+                            prompt:
+                              "Refactor the auth middleware to validate scopes before decoding payloads, and add unit tests.",
+                          },
+                          {
+                            category: "explain",
+                            title: "Explain the current flow",
+                            prompt:
+                              "Explain step by step how incoming WebSocket RPC requests are authorized.",
+                          },
+                        ],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      };
+
+      const okResult = yield* requestDetailedVertexPromptSuggestions(
+        {
+          apiKey: "AQ.test-key",
+          model: "gemini-4-hydrogen",
+          thinkingLevel: "low",
+          detailedModel: "gemini-4-neon",
+          detailedThinkingLevel: "medium",
+          project: "70144859237",
+          location: "global",
+          endpoint: "",
+        },
+        "User: Help\n\nAssistant: Sure",
+        "make auth cleaner",
+        { fetchImpl: okFetch },
+      );
+
+      assert.isUndefined(okResult.error);
+      assert.equal(okResult.suggestions.length, 2);
+      assert.equal(okResult.suggestions[0]?.category, "refine");
+      assert.equal(
+        (capturedBody.generationConfig as { responseMimeType?: string }).responseMimeType,
+        "application/json",
+      );
+      assert.equal(
+        (capturedBody.generationConfig as { thinkingConfig?: { thinkingLevel?: string } })
+          .thinkingConfig?.thinkingLevel,
+        "MEDIUM",
+      );
+      assert.include(JSON.stringify(capturedBody.contents), "make auth cleaner");
+
+      const errorFetch: typeof fetch = async () => new Response("Not Found", { status: 404 });
+      const errResult = yield* requestDetailedVertexPromptSuggestions(
+        {
+          apiKey: "AQ.test-key",
+          model: "gemini-4-hydrogen",
+          thinkingLevel: "low",
+          detailedModel: "gemini-4-hydrogen",
+          detailedThinkingLevel: "low",
+          project: "70144859237",
+          location: "global",
+          endpoint: "",
+        },
+        "User: Help",
+        undefined,
+        { fetchImpl: errorFetch },
+      );
+      assert.deepEqual(errResult.suggestions, []);
+      assert.include(errResult.error ?? "", "404");
     }),
   );
 });

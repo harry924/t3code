@@ -13,3 +13,11 @@ export const threadTitlesRead = createEnvironmentRpcCommand(connectionAtomRuntim
   label: "environment-data:orchestration:thread-titles-read",
   tag: ORCHESTRATION_V2_WS_METHODS.getThreadTitles,
 });
+
+export const detailedPromptSuggestionsGenerate = createEnvironmentRpcCommand(
+  connectionAtomRuntime,
+  {
+    label: "environment-data:orchestration:generate-detailed-prompt-suggestions",
+    tag: ORCHESTRATION_V2_WS_METHODS.generateDetailedPromptSuggestions,
+  },
+);
