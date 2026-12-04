@@ -9,49 +9,20 @@ if ! command -v curl >/dev/null 2>&1; then
   exit 1
 fi
 
-RELEASE_JSON="$(curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${REPO}/releases?per_page=20")"
+if [[ -z "$TAG" ]]; then
+  TAG="$(
+    curl -fsSL "https://github.com/${REPO}/releases.atom" \
+      | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+' \
+      | head -n 1 || true
+  )"
+  if [[ -z "$TAG" ]]; then
+    echo "Error: could not find a personal nightly release in ${REPO}." >&2
+    exit 1
+  fi
+fi
 
-read -r RESOLVED_TAG DMG_URL <<<"$(
-  RELEASE_JSON="$RELEASE_JSON" python3 - "$TAG" <<'PY'
-import json, os, re, sys
-
-requested_tag = sys.argv[1]
-releases = json.loads(os.environ["RELEASE_JSON"])
-nightly_re = re.compile(r"^v\d+\.\d+\.\d+-nightly\.\d{8}\.\d+$")
-
-chosen = None
-for rel in releases:
-    if rel.get("draft"):
-        continue
-    tag = rel.get("tag_name", "")
-    if requested_tag:
-        if tag == requested_tag:
-            chosen = rel
-            break
-    elif nightly_re.match(tag):
-        chosen = rel
-        break
-
-if not chosen:
-    sys.exit(1)
-
-dmg_url = ""
-for asset in chosen.get("assets", []):
-    name = asset.get("name", "")
-    if name.endswith("-arm64.dmg") or name.endswith(".dmg"):
-        dmg_url = asset.get("browser_download_url", "")
-        if name.endswith("-arm64.dmg"):
-            break
-
-if not dmg_url:
-    sys.exit(2)
-
-print(chosen["tag_name"], dmg_url)
-PY
-)" || {
-  echo "Error: could not find a personal nightly arm64 DMG release in ${REPO}." >&2
-  exit 1
-}
+VERSION="${TAG#v}"
+DMG_URL="https://github.com/${REPO}/releases/download/${TAG}/T3-Code-${VERSION}-arm64.dmg"
 
 TMP_DIR="$(mktemp -d)"
 MOUNT_POINT=""
@@ -64,7 +35,7 @@ cleanup() {
 trap cleanup EXIT
 
 DMG_PATH="$TMP_DIR/t3code.dmg"
-echo "Downloading ${RESOLVED_TAG} from ${REPO}..."
+echo "Downloading ${TAG} from ${REPO}..."
 curl -fL --progress-bar "$DMG_URL" -o "$DMG_PATH"
 
 echo "Mounting DMG..."
@@ -95,5 +66,5 @@ rm -rf "$APP_DEST"
 ditto "$APP_SRC" "$APP_DEST"
 xattr -cr "$APP_DEST"
 
-echo "Installed ${APP_DEST} (${RESOLVED_TAG}) successfully!"
+echo "Installed ${APP_DEST} (${TAG}) successfully!"
 open "$APP_DEST"
