@@ -71,8 +71,8 @@ else
   fi
 fi
 
-node apps/server/scripts/cli.ts build-exe
-node scripts/build-cli-archive.ts \
+vp exec node apps/server/scripts/cli.ts build-exe
+vp exec node scripts/build-cli-archive.ts \
   --platform linux \
   --arch x64 \
   --version "$VERSION" \
