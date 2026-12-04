@@ -253,6 +253,13 @@ jobs:
           T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
+          BUILD_VERSION="${{ needs.prepare.outputs.version }}" node -e '
+            const fs = require("node:fs");
+            const p = "apps/server/package.json";
+            const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+            pkg.version = process.env.BUILD_VERSION;
+            fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
+          '
           vp run build:desktop
           if [[ ! -f native/resource-monitor/target/x86_64-unknown-linux-gnu/release/t3-resource-monitor ]]; then
             cargo build --locked --release --target x86_64-unknown-linux-gnu --manifest-path native/resource-monitor/Cargo.toml
