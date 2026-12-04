@@ -99,7 +99,7 @@ TARGET_DIR="$VERSIONS_DIR/$VERSION"
 mkdir -p "$VERSIONS_DIR" "$(dirname "$BIN_SHIM")"
 rm -rf "${TARGET_DIR}.new" "$TARGET_DIR"
 cp -a "$ROOT_DIR" "${TARGET_DIR}.new"
-date -u +"%Y-%m-%dT%H:%M:%S.000Z" > "${TARGET_DIR}.new/.install-complete"
+printf "%s\n" "$VERSION" > "${TARGET_DIR}.new/.install-complete"
 mv "${TARGET_DIR}.new" "$TARGET_DIR"
 
 # Update CLI shim
@@ -133,6 +133,7 @@ if [[ -f "$SERVICE_UNIT" ]]; then
     fs.writeFileSync(p, updated);
   '
   systemctl --user daemon-reload
+  systemctl --user reset-failed t3code.service 2>/dev/null || true
   systemctl --user restart t3code.service
   echo "Restarted t3code.service -> ${VERSION}"
 fi

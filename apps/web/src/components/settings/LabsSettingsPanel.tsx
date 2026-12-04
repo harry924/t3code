@@ -313,18 +313,31 @@ function PromptSuggestionsRow() {
     { value: "minimal", label: gt`Minimal (Gemini 3 Flash only)` },
     { value: "low", label: gt`Low` },
     { value: "medium", label: gt`Medium` },
+    { value: "high", label: gt`High` },
   ];
+  const detailedModelPresets = [
+    { value: "__same__", label: gt`Same as short suggestion` },
+    ...modelPresets,
+  ] as const;
   const vertex = settings.promptSuggestionsVertex;
   const hasSavedApiKey = typeof vertex.apiKey === "string" ? vertex.apiKey.length > 0 : true;
   const effectiveModel = vertex.model || DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL;
   const isPresetModel = VERTEX_PROMPT_PRESET_VALUES.has(effectiveModel);
   const [customModelMode, setCustomModelMode] = useState(!isPresetModel);
+  const isPresetDetailedModel =
+    vertex.detailedModel === "" || VERTEX_PROMPT_PRESET_VALUES.has(vertex.detailedModel);
+  const [customDetailedModelMode, setCustomDetailedModelMode] = useState(!isPresetDetailedModel);
   const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [modelDraft, setModelDraft] = useState(vertex.model);
+  const [detailedModelDraft, setDetailedModelDraft] = useState(vertex.detailedModel);
   const [projectDraft, setProjectDraft] = useState(vertex.project);
   const [locationDraft, setLocationDraft] = useState(vertex.location);
 
   const selectedModelValue = customModelMode || !isPresetModel ? "__custom__" : effectiveModel;
+  const selectedDetailedModelValue =
+    customDetailedModelMode || !isPresetDetailedModel
+      ? "__custom__"
+      : vertex.detailedModel || "__same__";
 
   const saveApiKey = () => {
     const trimmed = apiKeyDraft.trim();
@@ -333,7 +346,10 @@ function PromptSuggestionsRow() {
     setApiKeyDraft("");
   };
 
-  const commitField = (field: "model" | "project" | "location", value: string) => {
+  const commitField = (
+    field: "model" | "detailedModel" | "project" | "location",
+    value: string,
+  ) => {
     const trimmed = value.trim();
     if (trimmed === vertex[field]) return;
     updateSettings({ promptSuggestionsVertex: { [field]: trimmed } });
@@ -414,7 +430,7 @@ function PromptSuggestionsRow() {
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground" htmlFor="vertex-prompt-model">
-                {gt`Model`}
+                {gt`Short suggestion model`}
               </label>
               <Select
                 value={selectedModelValue}
@@ -463,7 +479,7 @@ function PromptSuggestionsRow() {
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground" htmlFor="vertex-prompt-thinking">
-                {gt`Thinking level`}
+                {gt`Short suggestion thinking level`}
               </label>
               <Select
                 value={vertex.thinkingLevel}
@@ -477,6 +493,89 @@ function PromptSuggestionsRow() {
                 }}
               >
                 <SelectTrigger id="vertex-prompt-thinking" size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  {thinkingLevelOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <label
+                className="text-xs text-muted-foreground"
+                htmlFor="vertex-detailed-prompt-model"
+              >
+                {gt`Detailed prompt ideas model`}
+              </label>
+              <Select
+                value={selectedDetailedModelValue}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  if (value === "__custom__") {
+                    setCustomDetailedModelMode(true);
+                    return;
+                  }
+                  setCustomDetailedModelMode(false);
+                  const nextModel = value === "__same__" ? "" : value;
+                  setDetailedModelDraft(nextModel);
+                  updateSettings({
+                    promptSuggestionsVertex: {
+                      detailedModel: nextModel,
+                    },
+                  });
+                }}
+              >
+                <SelectTrigger id="vertex-detailed-prompt-model" size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  {detailedModelPresets.map((preset) => (
+                    <SelectItem key={preset.value} value={preset.value}>
+                      {preset.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              {selectedDetailedModelValue === "__custom__" ? (
+                <Input
+                  id="vertex-detailed-prompt-model-custom"
+                  size="sm"
+                  value={detailedModelDraft}
+                  onChange={(event) => setDetailedModelDraft(event.target.value)}
+                  onBlur={() => commitField("detailedModel", detailedModelDraft)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      commitField("detailedModel", detailedModelDraft);
+                    }
+                  }}
+                  placeholder={gt`e.g. gemini-4-neon`}
+                />
+              ) : null}
+            </div>
+            <div className="space-y-1">
+              <label
+                className="text-xs text-muted-foreground"
+                htmlFor="vertex-detailed-prompt-thinking"
+              >
+                {gt`Detailed prompt ideas thinking level`}
+              </label>
+              <Select
+                value={vertex.detailedThinkingLevel}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  updateSettings({
+                    promptSuggestionsVertex: {
+                      detailedThinkingLevel: value as PromptSuggestionsVertexThinkingLevel,
+                    },
+                  });
+                }}
+              >
+                <SelectTrigger id="vertex-detailed-prompt-thinking" size="sm">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
