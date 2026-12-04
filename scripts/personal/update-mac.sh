@@ -2,12 +2,19 @@
 set -euo pipefail
 
 REPO="${T3_PERSONAL_REPO:-harry924/t3code}"
-TAG="${T3_PERSONAL_TAG:-personal-latest}"
-APP_DEST="/Applications/T3 Code.app"
+TAG="${T3_PERSONAL_TAG:-}"
 
 if ! command -v gh >/dev/null 2>&1; then
   echo "Error: GitHub CLI (gh) is required. Install with: brew install gh" >&2
   exit 1
+fi
+
+if [[ -z "$TAG" ]]; then
+  TAG="$(gh release list --repo "$REPO" --limit 20 --json tagName --jq '[.[].tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+-nightly\\.[0-9]{8}\\.[0-9]+$"))][0] // ""')"
+  if [[ -z "$TAG" ]]; then
+    echo "Error: no personal nightly release found in $REPO." >&2
+    exit 1
+  fi
 fi
 
 TMP_DIR="$(mktemp -d)"
@@ -20,7 +27,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "Downloading latest macOS arm64 DMG from $REPO ($TAG)..."
+echo "Downloading macOS arm64 DMG from $REPO ($TAG)..."
 gh release download "$TAG" --repo "$REPO" --pattern "*.dmg" --dir "$TMP_DIR"
 
 DMG_PATH="$(find "$TMP_DIR" -maxdepth 1 -name '*.dmg' | head -n 1)"
@@ -42,14 +49,14 @@ if [[ -z "$APP_SRC" ]]; then
   exit 1
 fi
 
-if pgrep -x "T3 Code" >/dev/null 2>&1; then
-  echo "Quitting running T3 Code..."
-  osascript -e 'tell application "T3 Code" to quit' || true
-  sleep 2
-fi
+APP_NAME="$(basename "$APP_SRC")"
+APP_PROC="${APP_NAME%.app}"
+APP_DEST="/Applications/$APP_NAME"
 
-if pgrep -x "T3 Code (Nightly)" >/dev/null 2>&1; then
-  echo "Note: 'T3 Code (Nightly)' is still running. Quit Nightly before launching your personal build so only one server uses ~/.t3/userdata."
+if pgrep -x "$APP_PROC" >/dev/null 2>&1; then
+  echo "Quitting running $APP_PROC..."
+  osascript -e "tell application \"$APP_PROC\" to quit" || true
+  sleep 2
 fi
 
 echo "Installing to $APP_DEST..."
@@ -57,7 +64,5 @@ rm -rf "$APP_DEST"
 ditto "$APP_SRC" "$APP_DEST"
 xattr -cr "$APP_DEST"
 
-echo "Installed $APP_DEST successfully!"
-if ! pgrep -x "T3 Code (Nightly)" >/dev/null 2>&1; then
-  open "$APP_DEST"
-fi
+echo "Installed $APP_DEST ($TAG) successfully!"
+open "$APP_DEST"

@@ -4,7 +4,22 @@ on:
   push:
     branches:
       - personal
+  schedule:
+    # Daily sync with pingdotgg/t3code:main (20:00 UTC = 06:30 ACST / 05:30 AEST).
+    # Note: GitHub Actions only runs scheduled workflows from the repo's default branch.
+    - cron: "0 20 * * *"
   workflow_dispatch:
+    inputs:
+      sync_upstream:
+        description: "Merge latest pingdotgg/t3code:main into personal before building"
+        required: false
+        default: true
+        type: boolean
+      force_build:
+        description: "Build and publish even if upstream had no new commits"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -14,9 +29,92 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-mac-arm64:
+  prepare:
     if: github.repository == 'harry924/t3code'
-    name: Build macOS (arm64 DMG)
+    name: Sync upstream and resolve nightly version
+    runs-on: ubuntu-24.04
+    outputs:
+      should_build: ${{ steps.sync.outputs.should_build }}
+      sha: ${{ steps.sync.outputs.sha }}
+      short_sha: ${{ steps.sync.outputs.short_sha }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Checkout personal branch
+        shell: bash
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --filter=blob:none origin personal
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git -c checkout.workers=0 checkout -B personal FETCH_HEAD
+
+      - name: Optionally sync upstream main into personal
+        id: sync
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SYNC_UPSTREAM: ${{ github.event.inputs.sync_upstream }}
+          INPUT_FORCE_BUILD: ${{ github.event.inputs.force_build }}
+        run: |
+          set -euo pipefail
+          should_sync="false"
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            should_sync="true"
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" && "${INPUT_SYNC_UPSTREAM:-true}" == "true" ]]; then
+            should_sync="true"
+          fi
+
+          should_build="true"
+          if [[ "$should_sync" == "true" ]]; then
+            git remote add upstream https://github.com/pingdotgg/t3code.git
+            git fetch --no-tags --filter=blob:none upstream main
+            before_sha="$(git rev-parse HEAD)"
+            if git merge-base --is-ancestor upstream/main HEAD; then
+              echo "personal is already up to date with upstream/main."
+              if [[ "$EVENT_NAME" == "schedule" || "${INPUT_FORCE_BUILD:-true}" != "true" ]]; then
+                should_build="false"
+              fi
+            else
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git merge --no-edit upstream/main
+              after_sha="$(git rev-parse HEAD)"
+              if [[ "$after_sha" != "$before_sha" ]]; then
+                git push origin personal
+              fi
+            fi
+          fi
+
+          sha="$(git rev-parse HEAD)"
+          short_sha="${sha::7}"
+          echo "should_build=${should_build}" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${short_sha}" >> "$GITHUB_OUTPUT"
+
+      - name: Compute nightly-compatible version
+        id: version
+        if: steps.sync.outputs.should_build == 'true'
+        shell: bash
+        env:
+          RUN_STARTED_AT: ${{ github.run_started_at }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          base="$(node -p "const v = require('./apps/desktop/package.json').version.replace(/[-+].*$/, ''); const [maj, min, pat] = v.split('.').map(Number); [maj, min, pat + 1].join('.')")"
+          date_str="$(date -u -d "$RUN_STARTED_AT" +%Y%m%d)"
+          version="${base}-nightly.${date_str}.${RUN_NUMBER}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+          echo "Resolved personal nightly version: ${version} (tag v${version})"
+
+  build-mac-arm64:
+    if: github.repository == 'harry924/t3code' && needs.prepare.outputs.should_build == 'true'
+    needs: [prepare]
+    name: Build macOS (arm64 DMG + ZIP + updater feed)
     runs-on: macos-26
     timeout-minutes: 35
     steps:
@@ -28,18 +126,9 @@ jobs:
           set -euo pipefail
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          git fetch --no-tags --depth=1 origin "${GITHUB_SHA}"
+          git fetch --no-tags --depth=1 origin "${{ needs.prepare.outputs.sha }}"
           git sparse-checkout set --no-cone '/*' '!/.repos/'
           git -c checkout.workers=0 checkout --detach FETCH_HEAD
-
-      - name: Compute build version
-        id: version
-        shell: bash
-        run: |
-          set -euo pipefail
-          base="$(node -p "require('./apps/server/package.json').version")"
-          short_sha="$(git rev-parse --short=7 HEAD)"
-          echo "value=${base}-personal.${GITHUB_RUN_NUMBER}.${short_sha}" >> "$GITHUB_OUTPUT"
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
@@ -60,30 +149,47 @@ jobs:
           toolchain: stable
           targets: aarch64-apple-darwin
 
-      - name: Build macOS DMG
+      - name: Build macOS DMG, ZIP, and nightly-mac.yml
         shell: bash
         env:
           T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: ${{ steps.resource_monitor_cache.outputs.cache-hit == 'true' }}
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
+          extra_args=()
+          if [[ -n "${CSC_LINK:-}" && -n "${CSC_KEY_PASSWORD:-}" ]]; then
+            extra_args+=(--signed)
+          fi
           node scripts/build-desktop-artifact.ts \
             --platform mac \
             --target dmg \
             --arch arm64 \
-            --build-version "${{ steps.version.outputs.value }}" \
-            --output-dir release-mac
+            --build-version "${{ needs.prepare.outputs.version }}" \
+            --output-dir release-mac \
+            "${extra_args[@]}"
+          ls -la release-mac
 
-      - name: Upload macOS DMG
+      - name: Upload macOS release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: personal-mac-arm64-dmg
-          path: release-mac/*.dmg
+          name: personal-mac-arm64
+          path: |
+            release-mac/*.dmg
+            release-mac/*.zip
+            release-mac/*.blockmap
+            release-mac/nightly-*.yml
           if-no-files-found: error
           compression-level: 0
 
   build-linux-x64:
-    if: github.repository == 'harry924/t3code'
-    name: Build Linux (x64 CLI + AppImage)
+    if: github.repository == 'harry924/t3code' && needs.prepare.outputs.should_build == 'true'
+    needs: [prepare]
+    name: Build Linux (x64 CLI + AppImage + updater feed)
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -95,18 +201,9 @@ jobs:
           set -euo pipefail
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          git fetch --no-tags --depth=1 origin "${GITHUB_SHA}"
+          git fetch --no-tags --depth=1 origin "${{ needs.prepare.outputs.sha }}"
           git sparse-checkout set --no-cone '/*' '!/.repos/'
           git -c checkout.workers=0 checkout --detach FETCH_HEAD
-
-      - name: Compute build version
-        id: version
-        shell: bash
-        run: |
-          set -euo pipefail
-          base="$(node -p "require('./apps/server/package.json').version")"
-          short_sha="$(git rev-parse --short=7 HEAD)"
-          echo "value=${base}-personal.${GITHUB_RUN_NUMBER}.${short_sha}" >> "$GITHUB_OUTPUT"
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
@@ -143,11 +240,12 @@ jobs:
           toolchain: stable
           targets: x86_64-unknown-linux-gnu
 
-      - name: Build Linux CLI archive and Desktop AppImage
+      - name: Build Linux CLI archive, Desktop AppImage, and nightly-linux.yml
         shell: bash
         env:
           T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: ${{ steps.resource_monitor_cache.outputs.cache-hit == 'true' }}
           T3CODE_DESKTOP_REUSE_LINUX_CAPTURE_HELPERS: ${{ steps.capture_helper_cache.outputs.cache-hit == 'true' }}
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           vp run build:desktop
@@ -160,30 +258,33 @@ jobs:
           node scripts/build-cli-archive.ts \
             --platform linux \
             --arch x64 \
-            --version "${{ steps.version.outputs.value }}" \
+            --version "${{ needs.prepare.outputs.version }}" \
             --output-dir release-linux
           node scripts/build-desktop-artifact.ts \
             --platform linux \
             --target AppImage \
             --arch x64 \
             --skip-build \
-            --build-version "${{ steps.version.outputs.value }}" \
+            --build-version "${{ needs.prepare.outputs.version }}" \
             --output-dir release-linux
+          ls -la release-linux
 
-      - name: Upload Linux CLI and AppImage
+      - name: Upload Linux release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: personal-linux-x64
           path: |
             release-linux/*.tar.gz
             release-linux/*.AppImage
+            release-linux/*.blockmap
+            release-linux/nightly-*.yml
           if-no-files-found: error
           compression-level: 0
 
   publish:
-    if: github.repository == 'harry924/t3code'
-    name: Publish personal-latest release
-    needs: [build-mac-arm64, build-linux-x64]
+    if: github.repository == 'harry924/t3code' && needs.prepare.outputs.should_build == 'true'
+    name: Publish versioned nightly release
+    needs: [prepare, build-mac-arm64, build-linux-x64]
     runs-on: ubuntu-24.04
     steps:
       - name: Download artifacts
@@ -192,21 +293,28 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish personal-latest GitHub Release
+      - name: Generate SHA256SUMS for CLI archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum t3-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET_SHA: ${{ needs.prepare.outputs.sha }}
+          SHORT_SHA: ${{ needs.prepare.outputs.short_sha }}
         run: |
           set -euo pipefail
-          TAG="personal-latest"
-          SHORT_SHA="${GITHUB_SHA::7}"
-          NOTES="Personal build from \`personal\` (\`${SHORT_SHA}\`, run #${GITHUB_RUN_NUMBER})."
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
-          fi
+          NOTES="Personal Nightly \`${VERSION}\` from \`personal\` (\`${SHORT_SHA}\`, run #${GITHUB_RUN_NUMBER})."
           gh release create "$TAG" release-assets/* \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "Personal Build (${SHORT_SHA})" \
+            --target "$TARGET_SHA" \
+            --title "T3 Code Personal Nightly ${VERSION} (${SHORT_SHA})" \
             --notes "$NOTES" \
             --prerelease
