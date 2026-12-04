@@ -43,7 +43,7 @@ BUILD_VERSION="$VERSION" node -e '
   fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
 '
 
-vp run build:desktop
+vp run --filter @t3tools/web --filter t3 build
 
 # Reuse existing compiled resource-monitor binary when Rust is not installed locally.
 MONITOR_DEST="apps/server/dist/resource-monitor/t3-resource-monitor"
