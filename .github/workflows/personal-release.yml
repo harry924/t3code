@@ -161,17 +161,22 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -euo pipefail
-          extra_args=()
           if [[ -n "${CSC_LINK:-}" && -n "${CSC_KEY_PASSWORD:-}" ]]; then
-            extra_args+=(--signed)
+            node scripts/build-desktop-artifact.ts \
+              --platform mac \
+              --target dmg \
+              --arch arm64 \
+              --build-version "${{ needs.prepare.outputs.version }}" \
+              --output-dir release-mac \
+              --signed
+          else
+            node scripts/build-desktop-artifact.ts \
+              --platform mac \
+              --target dmg \
+              --arch arm64 \
+              --build-version "${{ needs.prepare.outputs.version }}" \
+              --output-dir release-mac
           fi
-          node scripts/build-desktop-artifact.ts \
-            --platform mac \
-            --target dmg \
-            --arch arm64 \
-            --build-version "${{ needs.prepare.outputs.version }}" \
-            --output-dir release-mac \
-            "${extra_args[@]}"
           ls -la release-mac
 
       - name: Upload macOS release assets
