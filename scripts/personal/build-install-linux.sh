@@ -19,7 +19,7 @@ cd "$REPO_ROOT"
 
 BASE_VERSION="$(node -p "const v = require('./apps/desktop/package.json').version.replace(/[-+].*$/, ''); const [maj, min, pat] = v.split('.').map(Number); [maj, min, pat + 1].join('.')")"
 DATE_STR="$(date -u +%Y%m%d)"
-SEQ_STR="$(date -u +%H%M%S)"
+SEQ_STR="$((10#$(date -u +%H%M%S)))"
 VERSION="${T3_LOCAL_BUILD_VERSION:-${BASE_VERSION}-nightly.${DATE_STR}.${SEQ_STR}}"
 
 echo "Building local Linux x64 T3 Code server: ${VERSION}"
