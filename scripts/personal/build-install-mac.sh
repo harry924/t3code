@@ -50,6 +50,16 @@ if [[ -z "$BUILT_APP" ]]; then
   exit 1
 fi
 
+mkdir -p "$HOME/.t3"
+git -C "$REPO_ROOT" rev-parse HEAD > "$HOME/.t3/personal-build-commit"
+
+# Quitting the app kills the terminal this may be running in (e.g. the update button), so finish detached from it.
+INSTALL_LOG="$HOME/Library/Logs/t3-personal-install.log"
+echo "Swapping in the new app; T3 Code (Nightly) will quit and relaunch (log: $INSTALL_LOG)."
+trap '' HUP INT TERM PIPE
+exec >>"$INSTALL_LOG" 2>&1
+echo "--- $(date) installing ${VERSION}"
+
 echo "Quitting running T3 Code (Nightly)..."
 osascript -e 'tell application "T3 Code (Nightly)" to quit' >/dev/null 2>&1 || true
 sleep 1

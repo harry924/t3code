@@ -120,6 +120,8 @@ VERSION="$VERSION" SERVICE_STATE="$SERVICE_STATE" node -e '
   fs.writeFileSync(p, JSON.stringify(state, null, 2) + "\n");
 '
 
+git -C "$REPO_ROOT" rev-parse HEAD > "$T3_HOME/personal-build-commit"
+
 # Update systemd user service ExecStart and restart
 if [[ -f "$SERVICE_UNIT" ]]; then
   TARGET_BIN="${TARGET_DIR}/t3" SERVICE_UNIT="$SERVICE_UNIT" node -e '
