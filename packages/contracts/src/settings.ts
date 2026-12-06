@@ -15,6 +15,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import {
   EnvironmentId,
   ForwardCompatibleNullable,
+  CliArgsString,
   ForwardCompatibleOptional,
   OmittedWhenNull,
   ProjectId,
@@ -784,7 +785,7 @@ export const CodexSettings = makeProviderSettingsSchema(
         },
       }),
     ),
-    launchArgs: TrimmedString.pipe(
+    launchArgs: CliArgsString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Launch arguments",
@@ -1553,6 +1554,10 @@ export const ServerSettings = Schema.Struct({
   ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Fold once so restarts cannot undo later UI resets. */
   projectSettingsFolded: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Rename old default provider names once so users can choose them again. */
+  providerDisplayNamesMigrated: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
 
   enableAgentDeviceAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Enabling the Device panel must not grant providers device control. */
@@ -1607,6 +1612,8 @@ export const ServerSettings = Schema.Struct({
   promptSuggestionsVertex: PromptSuggestionsVertexConfig.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PROMPT_SUGGESTIONS_VERTEX_CONFIG)),
   ),
+  /** Beta: agents reach HTTP MCP servers T3 signed in to through T3, which adds the sign-in. */
+  mcpGatewayEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -2064,6 +2071,7 @@ export const ServerSettingsPatch = Schema.Struct({
       endpoint: Schema.optionalKey(TrimmedString),
     }),
   ),
+  mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
       schemaVersion: Schema.optionalKey(Schema.Literal(1)),
