@@ -50,6 +50,17 @@ if [[ -z "$BUILT_APP" ]]; then
   exit 1
 fi
 
+# Ad-hoc signatures change every build, so macOS would re-ask for keychain and folder access after
+# each update. scripts/personal/setup-mac-signing.sh creates a stable identity that also works over ssh.
+SIGN_KEYCHAIN="$HOME/Library/Keychains/t3-personal-signing.keychain-db"
+if [[ -f "$SIGN_KEYCHAIN" ]]; then
+  security unlock-keychain -p "$(cat "$HOME/.t3/signing/keychain-password")" "$SIGN_KEYCHAIN"
+  SIGN_IDENTITY="$(security find-identity -p codesigning "$SIGN_KEYCHAIN" | awk '$1 == "1)" { print $2 }')"
+  codesign --force --deep --keychain "$SIGN_KEYCHAIN" --sign "$SIGN_IDENTITY" "$BUILT_APP"
+else
+  echo "Warning: run scripts/personal/setup-mac-signing.sh once, or macOS keeps re-asking for keychain and folder access." >&2
+fi
+
 mkdir -p "$HOME/.t3"
 git -C "$REPO_ROOT" rev-parse HEAD > "$HOME/.t3/personal-build-commit"
 

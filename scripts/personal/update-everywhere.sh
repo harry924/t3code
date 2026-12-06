@@ -126,18 +126,22 @@ fi
 HEAD_SHA="$(git rev-parse HEAD)"
 NEEDS_BUILD="[ $FORCE = 1 ] || [ \"\$(cat $BUILT_MARKER 2>/dev/null)\" != \"\$(git rev-parse HEAD)\" ]"
 
+# Both machines get the same version: a client that sees a different server version tries to
+# "update" it from a GitHub release, which local builds don't have.
+if [[ -z "$(on_other "if $NEEDS_BUILD; then echo yes; fi")" ]] && ! eval "$NEEDS_BUILD"; then
+  step "Both machines already run ${HEAD_SHA:0:10}; nothing to build (use --force to rebuild)"
+  exit 0
+fi
+VERSION="$(node -p "const [a, b, c] = require('./apps/desktop/package.json').version.replace(/[-+].*$/, '').split('.').map(Number); [a, b, c + 1].join('.')")-nightly.$(date -u +%Y%m%d).$((10#$(date -u +%H%M%S)))"
+
 # The other machine first: installing on this machine restarts the T3 Code that may be running this script.
-step "Building and installing on $OTHER_NAME"
-on_other "if $NEEDS_BUILD; then vp i && bash scripts/personal/$OTHER_BUILD; else echo 'Already running this commit; skipping (use --force to rebuild).'; fi" ||
+step "Building and installing $VERSION on $OTHER_NAME"
+on_other "vp i && T3_LOCAL_BUILD_VERSION=$VERSION bash scripts/personal/$OTHER_BUILD" ||
   die "Build or install failed on $OTHER_NAME."
 
-step "Building and installing on $SELF_NAME"
-if eval "$NEEDS_BUILD"; then
-  echo "This machine's T3 Code restarts at the end, which may close this terminal."
-  vp i
-  bash "scripts/personal/$SELF_BUILD"
-else
-  echo "Already running this commit; skipping (use --force to rebuild)."
-fi
+step "Building and installing $VERSION on $SELF_NAME"
+echo "This machine's T3 Code restarts at the end, which may close this terminal."
+vp i
+T3_LOCAL_BUILD_VERSION="$VERSION" bash "scripts/personal/$SELF_BUILD"
 
 step "Done: both machines are on ${HEAD_SHA:0:10}"
