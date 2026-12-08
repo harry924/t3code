@@ -8,7 +8,7 @@
 set -euo pipefail
 
 MAC_HOST="${T3_MAC_HOST:-mac-tunnel}"
-MAC_REPO="${T3_MAC_REPO:-/Users/harryxia/Desktop/personal projects/t3code}"
+MAC_REPO="${T3_MAC_REPO:-/Users/harryxia/Projects/personal-projects/t3code}"
 MINIPC_HOST="${T3_MINIPC_HOST:-minipc}"
 MINIPC_REPO="${T3_MINIPC_REPO:-/home/harry924/t3code}"
 BRANCH="personal"
