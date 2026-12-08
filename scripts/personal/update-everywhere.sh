@@ -85,7 +85,10 @@ if ! git pull -q --no-rebase --no-edit origin '"$BRANCH"'; then
   git merge --abort 2>/dev/null || true
   echo "pulling origin/'"$BRANCH"' conflicts with local commits"; exit 3
 fi
-git push -q origin HEAD:'"$BRANCH"'
+# Skip a no-op push: over ssh the Mac keychain is locked, so it has no GitHub credentials.
+if [ -n "$(git rev-list origin/'"$BRANCH"'..HEAD)" ]; then
+  git push -q origin HEAD:'"$BRANCH"'
+fi
 git log --oneline -1'
 
 step "Checking both checkouts are clean"
