@@ -78,6 +78,10 @@ vp exec node scripts/build-cli-archive.ts \
   --version "$VERSION" \
   --output-dir "$TMP_DIR/release-linux"
 
+# Unstamp now: restarting t3code.service below can kill this script (it often runs inside T3 Code)
+# before the EXIT trap fires, which left the version bump behind and blocked the next update.
+cp "$ORIG_SERVER_PKG" apps/server/package.json
+
 ARCHIVE_PATH="$(find "$TMP_DIR/release-linux" -maxdepth 1 -name '*.tar.gz' | head -n 1)"
 if [[ -z "$ARCHIVE_PATH" ]]; then
   echo "Error: CLI archive was not produced." >&2
