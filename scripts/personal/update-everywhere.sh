@@ -71,6 +71,12 @@ EOF
 }
 
 PREFLIGHT='
+# A Linux build stamps the nightly version into this file; if it was killed mid-build, undo just that.
+STAMPED=apps/server/package.json
+if [ "$(git diff --numstat -- "$STAMPED")" = "$(printf "1\t1\t%s" "$STAMPED")" ] &&
+  git diff -- "$STAMPED" | grep -q "^+  \"version\": \".*-nightly\."; then
+  git checkout -- "$STAMPED" && echo "Undid a leftover build version stamp in $STAMPED."
+fi
 if [ "$(git rev-parse --abbrev-ref HEAD)" != "'"$BRANCH"'" ]; then
   echo "not on the '"$BRANCH"' branch"; exit 3
 fi

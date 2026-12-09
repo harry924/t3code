@@ -33,6 +33,7 @@ cleanup() {
   rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT
+trap 'exit 130' HUP INT TERM
 
 # Stamp apps/server/package.json temporarily so the compiled CLI reports the new version.
 BUILD_VERSION="$VERSION" node -e '
