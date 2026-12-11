@@ -77,6 +77,8 @@ if [ "$(git diff --numstat -- "$STAMPED")" = "$(printf "1\t1\t%s" "$STAMPED")" ]
   git diff -- "$STAMPED" | grep -q "^+  \"version\": \".*-nightly\."; then
   git checkout -- "$STAMPED" && echo "Undid a leftover build version stamp in $STAMPED."
 fi
+# The desktop build regenerates this; upstream sometimes commits it stale. The next build rewrites it.
+git checkout -- apps/desktop/src/preview/AnnotationStyles.generated.ts
 if [ "$(git rev-parse --abbrev-ref HEAD)" != "'"$BRANCH"'" ]; then
   echo "not on the '"$BRANCH"' branch"; exit 3
 fi
