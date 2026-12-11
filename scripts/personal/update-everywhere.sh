@@ -139,9 +139,9 @@ if [[ "$SYNC_UPSTREAM" == 1 ]]; then
     vp fmt apps/web/src/i18n/translations apps/mobile/src/i18n/translations apps/desktop/src/i18n/translations >/dev/null
     git add -A apps/web/src/i18n/translations apps/mobile/src/i18n/translations apps/desktop/src/i18n/translations pnpm-lock.yaml
     git commit -q --no-verify -m "Merge upstream/main into $BRANCH [skip ci]"
-    if ! vp run typecheck >/tmp/t3-update-typecheck.log 2>&1; then
+    if ! vp run check >/tmp/t3-update-typecheck.log 2>&1; then
       git reset -q --hard ORIG_HEAD
-      die "The upstream merge doesn't typecheck (log: /tmp/t3-update-typecheck.log). Merge undone; ask an agent to fix it."
+      die "The upstream merge fails vp run check (types, lint or format; log: /tmp/t3-update-typecheck.log). Merge undone; ask an agent to fix it."
     fi
     git push -q origin "HEAD:$BRANCH"
     git log --oneline -1
