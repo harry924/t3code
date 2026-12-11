@@ -116,11 +116,29 @@ if [[ "$SYNC_UPSTREAM" == 1 ]]; then
     echo "Already up to date with upstream."
   else
     echo "$(git rev-list --count HEAD..upstream/main) new upstream commits."
-    if ! git merge -q --no-edit -m "Merge upstream/main into $BRANCH [skip ci]" upstream/main; then
+    git merge -q --no-commit --no-ff upstream/main >/dev/null 2>&1 || true
+    # Generated files, the lockfile and tests upstream deleted have one right answer, so take
+    # upstream's and rebuild; anything else is a real conflict for a person (or an agent).
+    UNRESOLVED=()
+    while IFS= read -r f; do
+      case "$f" in
+        apps/*/src/i18n/translations/*.json | *.generated.ts | pnpm-lock.yaml)
+          git checkout -q --theirs -- "$f" && git add -- "$f" ;;
+        *.test.ts | *.test.tsx)
+          if git cat-file -e "upstream/main:$f" 2>/dev/null; then UNRESOLVED+=("$f"); else git rm -q -- "$f"; fi ;;
+        *) UNRESOLVED+=("$f") ;;
+      esac
+    done < <(git diff --name-only --diff-filter=U)
+    if [[ ${#UNRESOLVED[@]} -gt 0 ]]; then
       git merge --abort
-      die "Upstream conflicts with your personal changes. Nothing was changed; ask an agent to merge upstream/main by hand."
+      die "Upstream conflicts with your personal changes in: ${UNRESOLVED[*]}. Nothing was changed; ask an agent to merge upstream/main by hand."
     fi
     vp i
+    # Personal strings live on upstream's key order, so catalogs only ever differ by our own keys.
+    node scripts/personal/merge-i18n-catalogs.mjs upstream/main
+    vp fmt apps/web/src/i18n/translations apps/mobile/src/i18n/translations apps/desktop/src/i18n/translations >/dev/null
+    git add -A apps/web/src/i18n/translations apps/mobile/src/i18n/translations apps/desktop/src/i18n/translations pnpm-lock.yaml
+    git commit -q --no-verify -m "Merge upstream/main into $BRANCH [skip ci]"
     if ! vp run typecheck >/tmp/t3-update-typecheck.log 2>&1; then
       git reset -q --hard ORIG_HEAD
       die "The upstream merge doesn't typecheck (log: /tmp/t3-update-typecheck.log). Merge undone; ask an agent to fix it."
