@@ -253,6 +253,13 @@ const resolveAntigravityPathMaintenance = Effect.fn(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner),
       Effect.orElseSucceed(() => null),
     );
+    if (brewMaintenance?.update) {
+      // brew skips its metadata refresh for 24h, so a fresh agy release looks already installed.
+      return {
+        ...brewMaintenance,
+        update: { ...brewMaintenance.update, env: { HOMEBREW_AUTO_UPDATE_SECS: "0" } },
+      };
+    }
     return brewMaintenance ?? manual(realCommandPath);
   }
   const launcher = yield* isLauncherExecutable({
