@@ -17,6 +17,7 @@ import {
   makeProviderMaintenanceCapabilities,
   normalizeCommandPath,
   type ProviderMaintenanceCapabilities,
+  resolveHomebrewProviderMaintenance,
 } from "@t3tools/provider-core/server/maintenanceResolver";
 import type { ProviderMaintenanceManagedAction } from "@t3tools/provider-core/server/maintenance";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -215,6 +216,7 @@ const resolveAntigravityPathMaintenance = Effect.fn(
   readonly userHome: string;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
 }): Effect.fn.Return<ProviderMaintenanceCapabilities> {
   const manual = (installPath?: string) =>
     makeManualOnlyProviderMaintenanceCapabilities({
@@ -229,11 +231,29 @@ const resolveAntigravityPathMaintenance = Effect.fn(
     return manual(input.executablePath);
   }
   const commandPaths = [input.executablePath, realCommandPath];
-  if (
-    commandPaths.some(isNixStoreCommandPath) ||
-    homebrewOwnershipFromCommandPath(realCommandPath) !== null
-  ) {
+  if (commandPaths.some(isNixStoreCommandPath)) {
     return manual(realCommandPath);
+  }
+  const homebrew = homebrewOwnershipFromCommandPath(realCommandPath);
+  if (homebrew !== null) {
+    // Personal: the antigravity-cli cask disables `agy update`, but `brew upgrade --cask` works.
+    const brewMaintenance = yield* resolveHomebrewProviderMaintenance(
+      { provider: DRIVER, packageName: null },
+      homebrew,
+      {
+        binaryPath: input.executablePath,
+        resolvedCommandPath: input.executablePath,
+        realCommandPath,
+        env: input.env,
+        platform: input.platform,
+      },
+    ).pipe(
+      Effect.provideService(FileSystem.FileSystem, input.fileSystem),
+      Effect.provideService(Path.Path, input.path),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner),
+      Effect.orElseSucceed(() => null),
+    );
+    return brewMaintenance ?? manual(realCommandPath);
   }
   const launcher = yield* isLauncherExecutable({
     realExecutablePath: realCommandPath,
@@ -554,6 +574,7 @@ export const AntigravityDriver: ProviderDriver<
             userHome,
             fileSystem,
             path,
+            spawner,
           });
         }
         if (resolved.value.source === "managed") {
@@ -1014,6 +1035,7 @@ export const AntigravityDriver: ProviderDriver<
               userHome,
               fileSystem,
               path,
+              spawner,
             })
           : undefined;
       if (managedState !== undefined && executable.source === "path" && !checkedBeforeResolve) {
