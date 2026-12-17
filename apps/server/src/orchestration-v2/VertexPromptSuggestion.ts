@@ -8,12 +8,12 @@ import {
   type PromptSuggestionsVertexConfig,
   type PromptSuggestionsVertexThinkingLevel,
 } from "@t3tools/contracts";
-import type { ProviderAdapterV2TurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { repeatsAttachmentPrompt } from "./Adapters/promptSuggestion.ts";
+import { repeatsAttachmentPrompt } from "@t3tools/provider-core/server/promptSuggestion";
 
 class VertexPromptSuggestionRequestError extends Schema.TaggedError<VertexPromptSuggestionRequestError>()(
   "VertexPromptSuggestionRequestError",
@@ -59,7 +59,7 @@ export interface ResolvedVertexPromptSuggestionConfig {
 }
 
 export interface VertexPromptSuggestionCurrentTurn extends Pick<
-  ProviderAdapterV2TurnInput,
+  ProviderAdapterTurnInput,
   "runId" | "message" | "inlineContextLength"
 > {
   readonly assistantMessages: ReadonlyMap<MessageId, string>;
@@ -250,7 +250,7 @@ export function buildCompactConversationTranscript(
 
 export function sanitizeVertexPromptSuggestion(
   rawText: string,
-  currentTurn: Pick<ProviderAdapterV2TurnInput, "message" | "inlineContextLength">,
+  currentTurn: Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength">,
 ): string | null {
   let suggestion = rawText.replace(/\s+/g, " ").trim();
   if (
@@ -297,7 +297,7 @@ function extractVertexResponseText(payload: unknown): string {
 export function requestVertexPromptSuggestion(
   config: ResolvedVertexPromptSuggestionConfig,
   transcript: string,
-  currentTurn: Pick<ProviderAdapterV2TurnInput, "message" | "inlineContextLength">,
+  currentTurn: Pick<ProviderAdapterTurnInput, "message" | "inlineContextLength">,
   options?: {
     readonly fetchImpl?: typeof fetch;
     readonly timeout?: Duration.Input;
