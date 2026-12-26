@@ -1,9 +1,8 @@
 import type {
   DetailedPromptSuggestionCategory,
   DetailedPromptSuggestionItem,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
 import { ArrowUpIcon, LightbulbIcon, PencilIcon, RefreshCwIcon } from "lucide-react";
 import { useRef, useState } from "react";

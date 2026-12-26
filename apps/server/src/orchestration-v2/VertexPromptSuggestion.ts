@@ -1,13 +1,15 @@
 import {
   DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
-  type DetailedPromptSuggestionCategory,
-  type DetailedPromptSuggestionItem,
-  type MessageId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2GenerateDetailedPromptSuggestionsResult,
   type PromptSuggestionsVertexConfig,
   type PromptSuggestionsVertexThinkingLevel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import {
+  type DetailedPromptSuggestionCategory,
+  type DetailedPromptSuggestionItem,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2GenerateDetailedPromptSuggestionsResult,
+} from "@t3tools/contracts/orchestrationV2";
+import { type MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

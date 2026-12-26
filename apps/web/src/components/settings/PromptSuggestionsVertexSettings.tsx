@@ -2,7 +2,7 @@ import { useState } from "react";
 import {
   DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
   type PromptSuggestionsVertexThinkingLevel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 
 import { Button } from "../ui/button";

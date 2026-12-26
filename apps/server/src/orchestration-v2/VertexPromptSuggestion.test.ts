@@ -1,10 +1,6 @@
-import {
-  DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
-  MessageId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2ConversationMessage,
-} from "@t3tools/contracts";
+import { DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL } from "@t3tools/contracts/settings";
+import { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
