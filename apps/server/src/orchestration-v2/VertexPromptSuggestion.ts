@@ -1,5 +1,7 @@
 import {
   DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
+  normalizeVertexPromptModel,
+  VERTEX_HELIUM_MODEL,
   type PromptSuggestionsVertexConfig,
   type PromptSuggestionsVertexThinkingLevel,
 } from "@t3tools/contracts/settings";
@@ -81,6 +83,13 @@ function normalizeThinkingLevel(value: string | undefined): PromptSuggestionsVer
     : "auto";
 }
 
+function resolveThinkingLevel(model: string, level: PromptSuggestionsVertexThinkingLevel) {
+  if (level !== "auto") return level.toUpperCase();
+  if (model === VERTEX_HELIUM_MODEL || model.startsWith("gemini-4")) return "LOW";
+  if (model.startsWith("gemini-3")) return model.toLowerCase().includes("pro") ? "LOW" : "MINIMAL";
+  return undefined;
+}
+
 export function resolveVertexPromptSuggestionConfig(
   settings: Pick<PromptSuggestionsVertexConfig, "model" | "project" | "location" | "endpoint"> & {
     readonly apiKey: string;
@@ -132,9 +141,9 @@ export function resolveVertexPromptSuggestionConfig(
 
   return {
     apiKey,
-    model,
+    model: normalizeVertexPromptModel(model),
     thinkingLevel,
-    detailedModel,
+    detailedModel: normalizeVertexPromptModel(detailedModel),
     detailedThinkingLevel,
     project,
     location,
@@ -308,21 +317,7 @@ export function requestVertexPromptSuggestion(
   const fetchImpl = options?.fetchImpl ?? fetch;
   const timeout = options?.timeout ?? VERTEX_REQUEST_TIMEOUT;
   const url = buildVertexGenerateContentUrl(config);
-  const isGemini4 = config.model.startsWith("gemini-4");
-  const isGemini3 = config.model.startsWith("gemini-3");
-  const isPro = config.model.toLowerCase().includes("pro");
-  let resolvedThinkingLevel: "MINIMAL" | "LOW" | "MEDIUM" | "HIGH" | undefined;
-  if (config.thinkingLevel !== "auto") {
-    resolvedThinkingLevel = config.thinkingLevel.toUpperCase() as
-      | "MINIMAL"
-      | "LOW"
-      | "MEDIUM"
-      | "HIGH";
-  } else if (isGemini4 || (isGemini3 && isPro)) {
-    resolvedThinkingLevel = "LOW";
-  } else if (isGemini3) {
-    resolvedThinkingLevel = "MINIMAL";
-  }
+  const resolvedThinkingLevel = resolveThinkingLevel(config.model, config.thinkingLevel);
 
   const generationConfig: Record<string, unknown> = {
     // Gemini 4 / Pro count thinking tokens toward maxOutputTokens, so higher levels need headroom.
@@ -513,21 +508,7 @@ export function requestDetailedVertexPromptSuggestions(
     location: config.location,
     endpoint: config.endpoint,
   });
-  const isGemini4 = targetModel.startsWith("gemini-4");
-  const isGemini3 = targetModel.startsWith("gemini-3");
-  const isPro = targetModel.toLowerCase().includes("pro");
-  let resolvedThinkingLevel: "MINIMAL" | "LOW" | "MEDIUM" | "HIGH" | undefined;
-  if (targetThinkingLevel !== "auto") {
-    resolvedThinkingLevel = targetThinkingLevel.toUpperCase() as
-      | "MINIMAL"
-      | "LOW"
-      | "MEDIUM"
-      | "HIGH";
-  } else if (isGemini4 || (isGemini3 && isPro)) {
-    resolvedThinkingLevel = "LOW";
-  } else if (isGemini3) {
-    resolvedThinkingLevel = "MINIMAL";
-  }
+  const resolvedThinkingLevel = resolveThinkingLevel(targetModel, targetThinkingLevel);
 
   const generationConfig: Record<string, unknown> = {
     maxOutputTokens: resolvedThinkingLevel === "HIGH" ? 4096 : 2048,

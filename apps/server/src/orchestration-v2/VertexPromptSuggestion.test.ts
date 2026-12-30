@@ -121,10 +121,17 @@ describe("VertexPromptSuggestion", () => {
       endpoint: "",
     });
 
+    const legacy = resolveVertexPromptSuggestionConfig(
+      { apiKey: "test", model: "gemini-4-hydrogen", project: "", location: "", endpoint: "" },
+      { T3_VERTEX_DETAILED_PROMPT_SUGGESTION_MODEL: "gemini-4-hydrogen" },
+    );
+    assert.equal(legacy?.model, "gemini-helium");
+    assert.equal(legacy?.detailedModel, "gemini-helium");
+
     const withDetailedOverride = resolveVertexPromptSuggestionConfig(
       {
         apiKey: "AQ.settings-key",
-        model: "gemini-4-hydrogen",
+        model: "gemini-helium",
         thinkingLevel: "low",
         detailedModel: "gemini-4-neon",
         detailedThinkingLevel: "medium",
@@ -136,7 +143,7 @@ describe("VertexPromptSuggestion", () => {
     );
     assert.deepEqual(withDetailedOverride, {
       apiKey: "AQ.settings-key",
-      model: "gemini-4-hydrogen",
+      model: "gemini-helium",
       thinkingLevel: "low",
       detailedModel: "gemini-4-neon",
       detailedThinkingLevel: "medium",
@@ -179,12 +186,12 @@ describe("VertexPromptSuggestion", () => {
 
     assert.equal(
       buildVertexGenerateContentUrl({
-        model: "gemini-4-hydrogen",
+        model: "gemini-helium",
         project: "proj-1",
         location: "",
         endpoint: "",
       }),
-      "https://aiplatform.googleapis.com/v1/projects/proj-1/locations/global/publishers/google/models/gemini-4-hydrogen:generateContent",
+      "https://aiplatform.googleapis.com/v1/projects/proj-1/locations/global/publishers/google/models/gemini-helium:generateContent",
     );
 
     assert.equal(
@@ -318,12 +325,12 @@ describe("VertexPromptSuggestion", () => {
         includeThoughts: false,
       });
 
-      const gemini4Suggestion = yield* requestVertexPromptSuggestion(
+      const heliumSuggestion = yield* requestVertexPromptSuggestion(
         {
           apiKey: "AQ.test-key",
-          model: "gemini-4-hydrogen",
+          model: "gemini-helium",
           thinkingLevel: "auto",
-          detailedModel: "gemini-4-hydrogen",
+          detailedModel: "gemini-helium",
           detailedThinkingLevel: "auto",
           project: "70144859237",
           location: "",
@@ -333,10 +340,10 @@ describe("VertexPromptSuggestion", () => {
         makeCurrentTurn(),
         { fetchImpl: mockFetch },
       );
-      assert.equal(gemini4Suggestion, "Run pnpm typecheck and commit");
+      assert.equal(heliumSuggestion, "Run pnpm typecheck and commit");
       assert.equal(
         capturedUrl,
-        "https://aiplatform.googleapis.com/v1/projects/70144859237/locations/global/publishers/google/models/gemini-4-hydrogen:generateContent",
+        "https://aiplatform.googleapis.com/v1/projects/70144859237/locations/global/publishers/google/models/gemini-helium:generateContent",
       );
       assert.deepEqual((capturedBody.generationConfig as Record<string, unknown>).thinkingConfig, {
         thinkingLevel: "LOW",
@@ -462,7 +469,7 @@ describe("VertexPromptSuggestion", () => {
       const okResult = yield* requestDetailedVertexPromptSuggestions(
         {
           apiKey: "AQ.test-key",
-          model: "gemini-4-hydrogen",
+          model: "gemini-helium",
           thinkingLevel: "low",
           detailedModel: "gemini-4-neon",
           detailedThinkingLevel: "medium",
@@ -493,9 +500,9 @@ describe("VertexPromptSuggestion", () => {
       const errResult = yield* requestDetailedVertexPromptSuggestions(
         {
           apiKey: "AQ.test-key",
-          model: "gemini-4-hydrogen",
+          model: "gemini-helium",
           thinkingLevel: "low",
-          detailedModel: "gemini-4-hydrogen",
+          detailedModel: "gemini-helium",
           detailedThinkingLevel: "low",
           project: "70144859237",
           location: "global",

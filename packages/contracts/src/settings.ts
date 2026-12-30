@@ -1525,6 +1525,12 @@ const UsageHistoryRetentionDays = Schema.Union([
 
 export const DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL = "gemini-3.1-flash-lite";
 
+export const VERTEX_HELIUM_MODEL = "gemini-helium";
+
+export function normalizeVertexPromptModel(model: string): string {
+  return model === "gemini-4-hydrogen" ? VERTEX_HELIUM_MODEL : model;
+}
+
 export const PromptSuggestionsVertexThinkingLevel = Schema.Literals([
   "auto",
   "minimal",

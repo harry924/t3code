@@ -1,6 +1,8 @@
 import { useState } from "react";
 import {
   DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
+  normalizeVertexPromptModel,
+  VERTEX_HELIUM_MODEL,
   type PromptSuggestionsVertexThinkingLevel,
 } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
@@ -12,7 +14,7 @@ import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings"
 
 const VERTEX_PROMPT_PRESET_VALUES = new Set<string>([
   DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
-  "gemini-4-hydrogen",
+  VERTEX_HELIUM_MODEL,
   "gemini-4-neon",
   "gemini-3-flash-preview",
 ]);
@@ -27,7 +29,7 @@ export function PromptSuggestionsVertexSettings() {
       value: DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL,
       label: gt`Gemini 3.1 Flash-Lite (fastest)`,
     },
-    { value: "gemini-4-hydrogen", label: gt`Gemini 4 Hydrogen (GCP Project, global)` },
+    { value: VERTEX_HELIUM_MODEL, label: gt`Gemini Helium (GCP Project, global)` },
     { value: "gemini-4-neon", label: gt`Gemini 4 Neon (GCP Project, global)` },
     { value: "gemini-3-flash-preview", label: gt`Gemini 3 Flash Preview` },
     { value: "__custom__", label: gt`Custom model…` },
@@ -36,8 +38,8 @@ export function PromptSuggestionsVertexSettings() {
     readonly value: PromptSuggestionsVertexThinkingLevel;
     readonly label: string;
   }> = [
-    { value: "auto", label: gt`Auto (Minimal on 3.1 Flash, Low on Gemini 4)` },
-    { value: "minimal", label: gt`Minimal (Gemini 3 Flash only)` },
+    { value: "auto", label: gt`Auto (Minimal on 3.1 Flash, Low on Helium and Gemini 4)` },
+    { value: "minimal", label: gt`Minimal (Gemini 3 Flash and Helium)` },
     { value: "low", label: gt`Low` },
     { value: "medium", label: gt`Medium` },
     { value: "high", label: gt`High` },
@@ -46,7 +48,12 @@ export function PromptSuggestionsVertexSettings() {
     { value: "__same__", label: gt`Same as short suggestion` },
     ...modelPresets,
   ] as const;
-  const vertex = settings.promptSuggestionsVertex;
+  const saved = settings.promptSuggestionsVertex;
+  const vertex = {
+    ...saved,
+    model: normalizeVertexPromptModel(saved.model),
+    detailedModel: normalizeVertexPromptModel(saved.detailedModel),
+  };
   const hasSavedApiKey = typeof vertex.apiKey === "string" ? vertex.apiKey.length > 0 : true;
   const effectiveModel = vertex.model || DEFAULT_PROMPT_SUGGESTIONS_VERTEX_MODEL;
   const isPresetModel = VERTEX_PROMPT_PRESET_VALUES.has(effectiveModel);
@@ -90,7 +97,7 @@ export function PromptSuggestionsVertexSettings() {
           {gt`Antigravity / Gemini Vertex AI settings`}
         </div>
         <p className="text-xs text-muted-foreground">
-          {gt`Optional if T3_VERTEX_API_KEY or VERTEX_API_KEY is set in the server environment. Leave Project empty for Express Mode (Gemini 3.1 Flash-Lite), or enter your GCP Project (with Location empty for global) to use Gemini 4 Hydrogen / Neon.`}
+          {gt`Optional if T3_VERTEX_API_KEY or VERTEX_API_KEY is set in the server environment. Leave Project empty for Express Mode (Gemini 3.1 Flash-Lite), or enter your GCP Project (with Location empty for global) to use Gemini Helium or Gemini 4 Neon.`}
         </p>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
